@@ -90,56 +90,60 @@ function carryToLamp(p, X, Y) {
   return [X - 2, Y + 10];
 }
 
-export function adder4() {
+// An N-bit ripple-carry adder: N full-adder blocks side by side, most
+// significant bit on the left, each carry running left into the next block.
+export function adderN(bits, title = `${bits}-bit adder`) {
   const grid = new Grid();
   const p = painter(grid);
   const Y = 0;
   const PITCH = 13;
+  const top = bits - 1;
   const blocks = [];
-  // Bit 3 (most significant) on the left, bit 0 on the right.
-  for (let bit = 3; bit >= 0; bit--) {
-    const X = 2 + (3 - bit) * PITCH;
+  for (let bit = top; bit >= 0; bit--) {
+    const X = 2 + (top - bit) * PITCH;
     blocks[bit] = { X, ...fullAdderBlock(p, X, Y) };
   }
   // Ripple: each block's carry runs left and up into the next block's rail C.
-  for (let bit = 0; bit < 3; bit++) {
+  for (let bit = 0; bit < top; bit++) {
     const { X } = blocks[bit];
     p.hline(X - 2, X - 1, Y + 8);
     p.vline(X - 2, Y + 4, Y + 7);
   }
-  const c4 = carryToLamp(p, blocks[3].X, Y);
+  const cOut = carryToLamp(p, blocks[top].X, Y);
 
-  // Labels.
-  p.label(blocks[3].X - 6, Y - 4, 'A');
-  p.label(blocks[3].X - 6, Y - 2, 'B');
-  p.label(blocks[3].X - 6, Y + 10, 'A+B');
-  p.label(blocks[3].X - 6, Y - 7, '4-bit ripple-carry adder · flip A and B, watch the carry ripple left');
-  for (let bit = 3; bit >= 0; bit--) {
+  const left = blocks[top].X - 6;
+  p.label(left, Y - 4, 'A');
+  p.label(left, Y - 2, 'B');
+  p.label(left, Y + 10, 'A+B');
+  p.label(left, Y - 7, `${bits}-bit ripple-carry adder · flip A and B, watch the carry ripple left`);
+  for (let bit = top; bit >= 0; bit--) {
     const { X } = blocks[bit];
     p.label(X + 3, Y - 5, String(1 << bit), 'center');
     p.label(X + 8, Y + 11, String(1 << bit), 'center');
   }
-  p.label(c4[0], c4[1] + 1, '16', 'center');
+  p.label(cOut[0], cOut[1] + 1, String(1 << bits), 'center');
 
-  const order = [3, 2, 1, 0];
+  const order = blocks.map((_, i) => top - i);
+  const io = {
+    a: order.map((b) => blocks[b].a),
+    b: order.map((b) => blocks[b].b),
+    out: [cOut, ...order.map((b) => blocks[b].sum)],
+  };
   return {
     grid,
     meta: {
-      title: '4-bit adder',
+      title,
       readouts: [
-        { label: 'A', cells: order.map((b) => blocks[b].a) },
-        { label: 'B', cells: order.map((b) => blocks[b].b) },
-        { label: 'A+B', cells: [c4, ...order.map((b) => blocks[b].sum)], result: true },
+        { label: 'A', cells: io.a },
+        { label: 'B', cells: io.b },
+        { label: 'A+B', cells: io.out, result: true },
       ],
     },
-    // Handy for tests.
-    io: {
-      a: order.map((b) => blocks[b].a),
-      b: order.map((b) => blocks[b].b),
-      out: [c4, ...order.map((b) => blocks[b].sum)],
-    },
+    io, // handy for tests and challenges
   };
 }
+
+export const adder4 = () => adderN(4, '4-bit adder');
 
 export function fullAdder() {
   const grid = new Grid();
@@ -234,7 +238,7 @@ export function gallery() {
   p.label(24, 5, 'XOR', 'center');
   p.label(34, 4, 'NOT', 'center');
   p.label(9, 7, 'clock');
-  p.label(9, 9, '3-tick delay');
+  p.label(4, 10, '3-tick delay', 'center');
   p.label(20, 9, 'bridge');
   return { grid, meta: { title: 'Parts gallery' } };
 }

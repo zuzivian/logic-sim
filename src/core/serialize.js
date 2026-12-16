@@ -93,6 +93,7 @@ function sanitizeMeta(meta) {
   if (!meta || typeof meta !== 'object') return {};
   const out = {};
   if (typeof meta.title === 'string') out.title = meta.title.slice(0, 100);
+  if (typeof meta.challenge === 'string') out.challenge = meta.challenge.slice(0, 40);
   if (Array.isArray(meta.readouts)) {
     out.readouts = meta.readouts
       .filter((r) => r && Array.isArray(r.cells))
