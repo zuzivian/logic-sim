@@ -5,6 +5,10 @@ import { boardToData, dataToBoard, packBoard, unpackBoard } from './core/seriali
 import { View } from './ui/view.js';
 import { Input } from './ui/input.js';
 import { storage } from './ui/storage.js';
+import { History } from './core/history.js';
+import { CHALLENGES, challengeById } from './core/challenges.js';
+import { adderN } from './core/examples.js';
+import { Tour } from './ui/tour.js';
 
 const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'delay', 'clock', 'label']);
 const NAMES = {
@@ -29,8 +33,15 @@ const app = {
   tps: 4,
   lastTick: 0,
   selected: null, // [x, y] of a part picked with the Hand tool
-  meta: {}, // board metadata (title, readouts) carried through save/share
+  meta: {}, // board metadata (title, readouts, challenge) carried through save/share
   editedSinceLoad: false,
+  inStroke: false,
+  history: new History(),
+  events: new EventTarget(),
+
+  emit(name, detail) {
+    this.events.dispatchEvent(new CustomEvent(name, { detail }));
+  },
   // Settings for the next part placed.
   defaults: { dir: 0, delay: 2, period: 8 },
 
@@ -65,14 +76,59 @@ const app = {
       }
       if (cell && !first) return; // drags only fill empty cells
       grid.set(x, y, this.makeCell(tool));
+      this.emit('place', tool);
     }
     engine.settle(now);
     this.markDirty();
   },
 
+  // A drag is one undo step.
+  beginStroke() {
+    this.inStroke = true;
+  },
+  endStroke() {
+    this.inStroke = false;
+    this.commitHistory();
+  },
+
+  commitHistory() {
+    this.history.commit(this.boardData());
+    this.refreshHistory();
+  },
+
+  refreshHistory() {
+    document.getElementById('undo').disabled = !this.history.canUndo;
+    document.getElementById('redo').disabled = !this.history.canRedo;
+  },
+
+  // Restore a snapshot, keeping the live state of toggles that still exist.
+  restore(data) {
+    const live = new Map();
+    for (const [k, c] of grid.cells) if (c.type === 'switch') live.set(k, c.on);
+    this.loadData(data, { fit: false });
+    for (const [k, on] of live) {
+      const c = grid.cells.get(k);
+      if (c && c.type === 'switch') c.on = on;
+    }
+    engine.settle(performance.now());
+    this.editedSinceLoad = true;
+    this.history.current = this.boardData();
+    storage.autosave(this.history.current);
+    this.refreshHistory();
+  },
+  undo() {
+    const d = this.history.undo();
+    if (d) this.restore(d);
+  },
+  redo() {
+    const d = this.history.redo();
+    if (d) this.restore(d);
+  },
+
   // Autosave shortly after any change.
   markDirty() {
     this.editedSinceLoad = true;
+    if (!this.inStroke) this.commitHistory();
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => storage.autosave(this.boardData()), 400);
   },
@@ -86,9 +142,21 @@ const app = {
     this.meta = meta;
     this.select(null);
     engine.build(-Infinity);
-    if (fit) view.fit(grid.bounds());
     this.editedSinceLoad = false;
     readout.build(meta);
+    challengeCard.build(meta);
+    readout.update();
+    if (fit) this.fit();
+  },
+
+  // Fit the board below any overlay cards in the top-left corner.
+  fit() {
+    const stage = canvas.getBoundingClientRect();
+    let top = 0;
+    for (const el of document.querySelectorAll('.overlays > :not([hidden])')) {
+      top = Math.max(top, el.getBoundingClientRect().bottom - stage.top + 8);
+    }
+    view.fit(grid.bounds(), 2, top);
   },
 
   loadExample(id) {
@@ -96,6 +164,19 @@ const app = {
     const { grid: g, meta } = ex.build();
     this.loadData(boardToData(g, meta));
     storage.autosave(this.boardData());
+    this.commitHistory(); // loading is undoable
+    this.emit('load', id);
+  },
+
+  loadChallenge(id) {
+    const ch = challengeById(id);
+    if (!ch) return;
+    const meta = { title: ch.name, challenge: ch.id };
+    if (id === 'adder-2') meta.readouts = adderN(2).meta.readouts;
+    this.loadData(boardToData(ch.build(), meta));
+    storage.autosave(this.boardData());
+    this.commitHistory();
+    this.emit('load', id);
   },
 
   async share() {
@@ -111,7 +192,6 @@ const app = {
     }
   },
 
-  endStroke() {},
 
   // Hand-tool tap.
   interact(x, y) {
@@ -119,6 +199,7 @@ const app = {
     if (c && c.type === 'switch') {
       engine.toggle(x, y, performance.now());
       this.markDirty();
+      this.emit('toggle', [x, y]);
     }
     else if (c && editable(c.type)) this.select([x, y]);
     else this.select(null);
@@ -236,6 +317,8 @@ speed.addEventListener('input', () => {
   speedOut.textContent = `${app.tps}/s`;
 });
 document.getElementById('share').addEventListener('click', () => app.share());
+document.getElementById('undo').addEventListener('click', () => app.undo());
+document.getElementById('redo').addEventListener('click', () => app.redo());
 
 // Board dialog: examples, device saves, clear.
 const dialog = document.getElementById('board-dialog');
@@ -250,6 +333,41 @@ for (const ex of EXAMPLES) {
     dialog.close();
   });
   examplesBox.append(b);
+}
+const challengesBox = document.getElementById('challenges');
+const SOLVED_KEY = 'sparkloom.challenges.v1';
+function solvedSet() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(SOLVED_KEY) || '[]'));
+  } catch {
+    return new Set();
+  }
+}
+function markSolved(id) {
+  const s = solvedSet();
+  s.add(id);
+  try {
+    localStorage.setItem(SOLVED_KEY, JSON.stringify([...s]));
+  } catch {
+    /* storage blocked: the badge just won't persist */
+  }
+}
+function renderChallenges() {
+  challengesBox.replaceChildren();
+  const solved = solvedSet();
+  for (const ch of CHALLENGES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = ch.name;
+    b.title = ch.brief;
+    if (solved.has(ch.id)) b.classList.add('done');
+    b.addEventListener('click', () => {
+      if (app.editedSinceLoad && grid.cells.size && !confirm('Replace this board? Save it first to keep it.')) return;
+      app.loadChallenge(ch.id);
+      dialog.close();
+    });
+    challengesBox.append(b);
+  }
 }
 const savesList = document.getElementById('saves');
 function renderSaves() {
@@ -311,6 +429,7 @@ saveName.addEventListener('keydown', (e) => {
 });
 document.getElementById('board-btn').addEventListener('click', () => {
   renderSaves();
+  renderChallenges();
   dialog.showModal();
 });
 document.getElementById('clear').addEventListener('click', () => {
@@ -318,6 +437,7 @@ document.getElementById('clear').addEventListener('click', () => {
   grid.clear();
   app.meta = {};
   readout.build(app.meta);
+  challengeCard.build(app.meta);
   app.select(null);
   engine.settle(performance.now());
   app.markDirty();
@@ -338,6 +458,42 @@ function toast(msg, link) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (toastEl.hidden = true), link ? 12000 : 2600);
 }
+
+// Challenge card: brief, hint and an engine-graded Check button.
+const challengeCard = {
+  el: document.getElementById('challenge'),
+  id: null,
+  build(meta) {
+    const ch = meta && meta.challenge && challengeById(meta.challenge);
+    this.id = ch ? ch.id : null;
+    this.el.hidden = !ch;
+    this.el.classList.remove('solved');
+    if (!ch) return;
+    this.el.querySelector('.ch-name').textContent = `Challenge · ${ch.name}`;
+    this.el.querySelector('.ch-brief').textContent = ch.brief;
+    this.el.querySelector('.ch-hint p').textContent = ch.hint;
+    this.el.querySelector('.ch-hint').open = false;
+    this.el.querySelector('.ch-summary').textContent = solvedSet().has(ch.id) ? 'Solved before. Check again any time.' : '';
+    this.el.querySelector('.ch-details').replaceChildren();
+  },
+  check() {
+    const ch = challengeById(this.id);
+    if (!ch) return;
+    const r = ch.check(grid, app.meta);
+    this.el.classList.toggle('solved', r.pass);
+    this.el.querySelector('.ch-summary').textContent = r.summary;
+    // Failures first, then a few passes for reassurance.
+    const rows = [...r.details.filter((d) => !d.ok), ...r.details.filter((d) => d.ok)].slice(0, 8);
+    this.el.querySelector('.ch-details').replaceChildren(
+      ...rows.map((d) => Object.assign(document.createElement('li'), { className: d.ok ? '' : 'bad', textContent: d.text })),
+    );
+    if (r.pass) {
+      markSolved(ch.id);
+      app.emit('solved', ch.id);
+    }
+  },
+};
+document.getElementById('ch-check').addEventListener('click', () => challengeCard.check());
 
 // Readout card: shows rows of switches/lamps as binary + decimal.
 const readout = {
@@ -385,6 +541,16 @@ const KEYS = {
   n: 'not', a: 'and', o: 'or', x: 'xor', d: 'delay', c: 'clock', k: 'label', e: 'erase',
 };
 window.addEventListener('keydown', (e) => {
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && !e.altKey && !(e.target instanceof HTMLInputElement) && !dialog.open) {
+    const k = e.key.toLowerCase();
+    if (k === 'z' || k === 'y') {
+      e.preventDefault();
+      if (k === 'y' || e.shiftKey) app.redo();
+      else app.undo();
+      return;
+    }
+  }
   if (e.target instanceof HTMLInputElement || dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === ' ') {
@@ -393,7 +559,7 @@ window.addEventListener('keydown', (e) => {
   } else if (k === '.') {
     app.step();
   } else if (k === 'f') {
-    view.fit(grid.bounds());
+    app.fit();
   } else if (k === 'r') {
     app.rotate();
   } else if (k === '[' || k === '-') {
@@ -447,6 +613,7 @@ async function boot() {
       app.editedSinceLoad = true; // keep it safe from an accidental example load
       storage.autosave(app.boardData());
       toast('Loaded a shared board.');
+      app.bootedFromShare = true;
     } catch {
       toast('That share link could not be read.');
       app.loadExample('gallery');
@@ -471,10 +638,17 @@ window.addEventListener('hashchange', () => {
   if (location.hash.startsWith('#b=')) boot();
 });
 
+const tour = new Tour(app, document.getElementById('tour'));
+document.getElementById('help').addEventListener('click', () => tour.start());
+
 app.setTool('hand');
 app.setPlaying(true);
-boot();
+boot().then(() => {
+  app.history.reset(app.boardData());
+  app.refreshHistory();
+  if (!app.bootedFromShare && !tour.seen()) tour.start();
+});
 requestAnimationFrame(frame);
 
 // Exposed for debugging and automated screenshots.
-window.sparkloom = { app, grid, engine, view };
+window.sparkloom = { app, grid, engine, view, tour };

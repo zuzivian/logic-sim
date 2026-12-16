@@ -89,19 +89,21 @@ export class View {
     this.zoom = z;
   }
 
-  fit(bounds, pad = 2) {
+  // Fit the board on screen, leaving `top` pixels free for overlay cards.
+  fit(bounds, pad = 2, top = 0) {
+    const h = Math.max(120, this.h - top);
     if (!bounds) {
       this.zoom = 1;
       this.ox = this.w / 2;
-      this.oy = this.h / 2;
+      this.oy = top + h / 2;
       return;
     }
     const cols = bounds.maxX - bounds.minX + 1 + pad * 2;
     const rows = bounds.maxY - bounds.minY + 1 + pad * 2;
-    this.zoom = Math.min(2.2, Math.max(0.15, Math.min(this.w / (cols * CELL), this.h / (rows * CELL))));
+    this.zoom = Math.min(2.2, Math.max(0.15, Math.min(this.w / (cols * CELL), h / (rows * CELL))));
     const cs = this.cs;
     this.ox = this.w / 2 - ((bounds.minX + bounds.maxX + 1) / 2) * cs;
-    this.oy = this.h / 2 - ((bounds.minY + bounds.maxY + 1) / 2) * cs;
+    this.oy = top + h / 2 - ((bounds.minY + bounds.maxY + 1) / 2) * cs;
   }
 
   // Progress of a wave through a cell, in cell units: <0 not yet, 0..1 inside, >1 past.

@@ -7,6 +7,8 @@ requests.
 
 ![The 4-bit adder mid-calculation: 15 + 1, with the carry halfway through its ripple and the readout showing the interim 01100](docs/screenshot-adder-mid.png)
 ![The Board panel over the full adder: examples, save on this device, and the saved-boards list](docs/screenshot-board.png)
+![A solved challenge: NOT built from an XOR and a Spring, graded by the engine](docs/screenshot-challenge.png)
+![The first-run tour on its last step, offering to load the 4-bit adder](docs/screenshot-tour.png)
 
 ## Run it
 
@@ -54,6 +56,31 @@ There's no build step and no dependencies.
   server. On load the board is read, autosaved and the hash dropped, so later
   edits survive a reload. Unknown or malformed cells are skipped, not fatal.
 
+## Undo, tour and challenges
+
+- **Undo / redo**: Ctrl/⌘+Z, and Shift+Ctrl/⌘+Z or Ctrl+Y to redo. There are
+  also buttons in the top bar. A whole drag is one step, and loading an example
+  or a challenge can be undone too. Flipping a toggle is play rather than
+  editing, so it isn't a step, and toggles keep their live state when you undo
+  around them. History holds up to 200 steps (`src/core/history.js`).
+- **Tour**: a five-step card on first visit. It goes from flipping a toggle, to
+  laying a trace, to ticks, to "load the adder and flip A". Steps move on by
+  themselves when you do the thing they ask, or you can skip any step or the
+  whole tour. The **?** button replays it. A board opened from a share link
+  doesn't start the tour.
+- **Challenges** (Board → Challenges) are graded by the engine. **Check** copies
+  your board, runs the test vectors from a fresh start, and lists what passed.
+  1. **NOT without NOT**: make Q = ¬A with any part except NOT. A board that
+     works but uses a NOT is rejected.
+  2. **2-bit adder**: the toggles and lamps are placed for you, and you build
+     the logic. All 16 sums are checked, with up to 24 ticks to settle.
+  3. **Blinker**: make a lamp go 1-on, 3-off forever. After a warm-up, the
+     engine looks for that pattern at any phase.
+  Solved challenges get a ✓, stored in this browser.
+  `test/challenges.test.js` proves each starter board fails, a reference
+  solution passes, and near-misses fail. Near-misses include a NOT gate in
+  challenge 1, a missing XOR in the adder, and a bare clock for the blinker.
+
 ### How the 4-bit adder works
 
 Each bit is one hand-routed full-adder block. A and B drop onto horizontal
@@ -95,6 +122,7 @@ four gates people think in. Each gate is one cell with one tick of delay.
 | `H` `T` `B` `S` `G` `L` | Hand · Trace · Bridge · Spring · Toggle · Lamp |
 | `N` `A` `O` `X` `D` `C` `K` `E` | NOT · AND · OR · XOR · Delay · Clock · Label · Erase |
 | `R` | Rotate the selected part or the part under the cursor. Otherwise it sets the facing for the next part placed. |
+| Ctrl/⌘+Z · Shift+Ctrl/⌘+Z | Undo · redo |
 | `[` / `]` | Lower or raise the selected part's delay or period, or the default for the next part placed |
 | Hand: tap a part | Select it, so the inspector in the top bar can rotate it or change its number. `Esc` deselects and `Delete` removes it. |
 | Click a part with its own tool | Toggle flips, gate turns |
@@ -177,18 +205,23 @@ src/core/engine.js   nets + tick engine
 src/core/layout.js   ASCII → grid helper (tests + demo)
 src/core/examples.js gallery, half adder, full adder, 4-bit adder
 src/core/serialize.js board ⇄ data ⇄ share string
+src/core/history.js  undo/redo over board snapshots
+src/core/challenges.js starter boards + engine graders
 src/ui/storage.js    guarded localStorage (autosave + named saves)
+src/ui/tour.js       first-run tour
 src/ui/view.js       canvas renderer
 src/ui/input.js      pointer / wheel / touch
 test/engine.test.js  propagation, OR-ing, tick ordering, determinism
 test/gates.test.js   truth tables, facing, delay, clock, bridge, feedback loops
 test/adder.test.js   half/full adder tables, all 256 4-bit sums, ripple timing
 test/serialize.test.js codes, round trips, share strings, bad input
+test/history.test.js undo/redo, branch drop, toggle-only edits, cap
+test/challenges.test.js starters fail, references pass, near-misses fail
 ```
 
 ## Roadmap
 
 1. **Slice 1** (done): editor, spring/toggle/trace/lamp, tick engine, flow animation, play/pause/step.
 2. **Slice 2** (done): NOT/AND/OR/XOR gates, a bridge crossing, a delay, a clock with a settable period, and the inspector.
-3. **Slice 3** (this one): save/load, autosave, share link, labels, half and full adders, and the 4-bit adder with a live readout and a test over all 256 input pairs.
-4. **Polish, if wanted**: undo/redo, and a gentle first-run tutorial.
+3. **Slice 3** (done): save/load, autosave, share link, labels, half and full adders, and the 4-bit adder with a live readout and a test over all 256 input pairs.
+4. **Polish** (this one): undo/redo, first-run tour, three graded challenges.

@@ -38,6 +38,7 @@ export class Input {
     const p = this.pos(e);
     this.pointers.set(e.pointerId, p);
     if (this.pointers.size === 2) {
+      if (this.mode === 'paint') this.app.endStroke();
       this.mode = 'gesture';
       this.gesture = this.gestureState();
       this.view.hover = null;
@@ -55,6 +56,7 @@ export class Input {
     this.mode = 'paint';
     const cell = this.view.cellAt(...p);
     this.lastCell = cell;
+    this.app.beginStroke();
     this.app.applyTool(tool, cell[0], cell[1], true);
   }
 
