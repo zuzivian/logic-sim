@@ -1,0 +1,12 @@
+{
+  "name": "sparkloom",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A browser sandbox for building logic circuits on a grid.",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "serve": "python3 -m http.server 8080"
+  },
+  "license": "MIT"
+}
