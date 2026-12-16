@@ -1,0 +1,247 @@
+// Built-in example boards. Each builder returns { grid, meta }, where meta
+// may carry `readouts`: rows of switches or lamps to show as binary numbers.
+//
+// The adders share one hand-routed full-adder block. A gate takes inputs on
+// its back and both sides, and nets are wired-OR, so:
+//   sum   = XOR(a, b, c)                       (XOR is parity)
+//   carry = AND(a,b) | AND(a,c) | AND(b,c)     (three outputs on one net)
+// Both are a single gate deep, so each stage adds one tick to the ripple.
+import { Grid } from './grid.js';
+import { parseLayout } from './layout.js';
+
+const T = () => ({ type: 'trace' });
+const BR = () => ({ type: 'bridge' });
+const SW = () => ({ type: 'switch', on: false });
+const LAMP = () => ({ type: 'lamp' });
+const SOUTH = 1;
+
+function painter(grid) {
+  const put = (x, y, cell) => grid.set(x, y, cell);
+  const hline = (x0, x1, y, make = T) => {
+    for (let x = x0; x <= x1; x++) put(x, y, make());
+  };
+  const vline = (x, y0, y1, make = T) => {
+    for (let y = y0; y <= y1; y++) put(x, y, make());
+  };
+  const label = (x, y, text, align) => put(x, y, { type: 'label', text, ...(align ? { align } : {}) });
+  return { put, hline, vline, label };
+}
+
+// One full-adder block with its top-left rail cell at (X, Y).
+//
+//   row Y-4   A switch (col 3)        row Y-2  B switch (col 5)
+//   row Y     rail A    row Y+2 rail B    row Y+4 rail C (carry in)
+//   rows Y+1..Y+6  taps down from the rails; bridges where taps cross rails
+//   row Y+6   AND AND AND . XOR  (all facing south)
+//   row Y+8   carry bus (wired-OR of the three ANDs), leaves at col 0
+//   row Y+10  sum lamp (col 8)
+//
+// Returns the cells of interest.
+function fullAdderBlock(p, X, Y) {
+  const at = (dx, dy) => [X + dx, Y + dy];
+  // Rails.
+  p.hline(X, X + 10, Y);
+  p.hline(X, X + 10, Y + 2);
+  p.hline(X, X + 10, Y + 4);
+  // Taps: A at cols 2, 8; B at cols 0, 6; C at cols 4, 10.
+  for (const c of [2, 8]) {
+    p.vline(X + c, Y + 1, Y + 5);
+    p.put(X + c, Y + 2, BR());
+    p.put(X + c, Y + 4, BR());
+  }
+  p.put(X + 2, Y + 6, T()); // col 8 ends above the XOR's back
+  for (const c of [0, 6]) {
+    p.vline(X + c, Y + 3, Y + 6);
+    p.put(X + c, Y + 4, BR());
+  }
+  for (const c of [4, 10]) p.vline(X + c, Y + 5, Y + 6);
+  // Gates and their side leads.
+  for (const c of [1, 3, 5]) p.put(X + c, Y + 6, { type: 'and', dir: SOUTH });
+  p.put(X + 8, Y + 6, { type: 'xor', dir: SOUTH });
+  p.put(X + 7, Y + 6, T());
+  p.put(X + 9, Y + 6, T());
+  // Carry: three AND outputs joined on one net.
+  for (const c of [1, 3, 5]) p.put(X + c, Y + 7, T());
+  p.hline(X, X + 5, Y + 8);
+  // Sum down to its lamp.
+  p.vline(X + 8, Y + 7, Y + 9);
+  p.put(X + 8, Y + 10, LAMP());
+  // Inputs from above: A drops straight onto rail A; B crosses rail A on a bridge.
+  p.put(X + 3, Y - 4, SW());
+  p.vline(X + 3, Y - 3, Y - 1);
+  p.put(X + 5, Y - 2, SW());
+  p.put(X + 5, Y - 1, T());
+  p.put(X + 5, Y, BR());
+  p.put(X + 5, Y + 1, T());
+  return {
+    a: at(3, -4),
+    b: at(5, -2),
+    sum: at(8, 10),
+    carryRail: at(10, 4), // where carry-in attaches (from the right)
+    carryOut: at(0, 8), // left end of the carry bus
+  };
+}
+
+// Route a carry bus out of a block: left two cells, then down to a lamp.
+function carryToLamp(p, X, Y) {
+  p.hline(X - 2, X - 1, Y + 8);
+  p.put(X - 2, Y + 9, T());
+  p.put(X - 2, Y + 10, LAMP());
+  return [X - 2, Y + 10];
+}
+
+export function adder4() {
+  const grid = new Grid();
+  const p = painter(grid);
+  const Y = 0;
+  const PITCH = 13;
+  const blocks = [];
+  // Bit 3 (most significant) on the left, bit 0 on the right.
+  for (let bit = 3; bit >= 0; bit--) {
+    const X = 2 + (3 - bit) * PITCH;
+    blocks[bit] = { X, ...fullAdderBlock(p, X, Y) };
+  }
+  // Ripple: each block's carry runs left and up into the next block's rail C.
+  for (let bit = 0; bit < 3; bit++) {
+    const { X } = blocks[bit];
+    p.hline(X - 2, X - 1, Y + 8);
+    p.vline(X - 2, Y + 4, Y + 7);
+  }
+  const c4 = carryToLamp(p, blocks[3].X, Y);
+
+  // Labels.
+  p.label(blocks[3].X - 6, Y - 4, 'A');
+  p.label(blocks[3].X - 6, Y - 2, 'B');
+  p.label(blocks[3].X - 6, Y + 10, 'A+B');
+  p.label(blocks[3].X - 6, Y - 7, '4-bit ripple-carry adder · flip A and B, watch the carry ripple left');
+  for (let bit = 3; bit >= 0; bit--) {
+    const { X } = blocks[bit];
+    p.label(X + 3, Y - 5, String(1 << bit), 'center');
+    p.label(X + 8, Y + 11, String(1 << bit), 'center');
+  }
+  p.label(c4[0], c4[1] + 1, '16', 'center');
+
+  const order = [3, 2, 1, 0];
+  return {
+    grid,
+    meta: {
+      title: '4-bit adder',
+      readouts: [
+        { label: 'A', cells: order.map((b) => blocks[b].a) },
+        { label: 'B', cells: order.map((b) => blocks[b].b) },
+        { label: 'A+B', cells: [c4, ...order.map((b) => blocks[b].sum)], result: true },
+      ],
+    },
+    // Handy for tests.
+    io: {
+      a: order.map((b) => blocks[b].a),
+      b: order.map((b) => blocks[b].b),
+      out: [c4, ...order.map((b) => blocks[b].sum)],
+    },
+  };
+}
+
+export function fullAdder() {
+  const grid = new Grid();
+  const p = painter(grid);
+  const X = 3, Y = 0;
+  const blk = fullAdderBlock(p, X, Y);
+  const cin = [X + 11, Y + 4];
+  p.put(...cin, SW());
+  const cout = carryToLamp(p, X, Y);
+  p.label(X - 1, Y - 4, 'A', 'center');
+  p.label(X + 7, Y - 2, 'B', 'center');
+  p.label(X + 13, Y + 4, 'Cin');
+  p.label(cout[0], cout[1] + 1, 'Cout', 'center');
+  p.label(X + 8, Y + 11, 'Sum', 'center');
+  p.label(X - 2, Y - 7, 'Full adder · sum = XOR of all three · carry = any two (three ANDs on one net)');
+  return {
+    grid,
+    meta: {
+      title: 'Full adder',
+      readouts: [
+        { label: 'A', cells: [blk.a] },
+        { label: 'B', cells: [blk.b] },
+        { label: 'Cin', cells: [cin] },
+        { label: 'Cout Sum', cells: [cout, blk.sum], result: true },
+      ],
+    },
+    io: { a: blk.a, b: blk.b, cin, sum: blk.sum, cout },
+  };
+}
+
+export function halfAdder() {
+  const grid = new Grid();
+  const p = painter(grid);
+  // Rails A (row 0) and B (row 2); taps A, B, A feed AND and XOR side inputs.
+  p.hline(0, 4, 0);
+  p.hline(0, 4, 2);
+  for (const c of [0, 4]) {
+    p.vline(c, 1, 4);
+    p.put(c, 2, BR());
+  }
+  p.vline(2, 3, 4);
+  p.put(1, 4, { type: 'and', dir: SOUTH });
+  p.put(3, 4, { type: 'xor', dir: SOUTH });
+  p.put(1, 5, T());
+  p.put(3, 5, T());
+  p.put(1, 6, LAMP());
+  p.put(3, 6, LAMP());
+  p.put(-1, 0, SW());
+  p.put(-1, 2, SW());
+  p.label(-3, 0, 'A');
+  p.label(-3, 2, 'B');
+  p.label(1, 7, 'Carry', 'center');
+  p.label(3, 8, 'Sum', 'center');
+  p.label(-3, -2, 'Half adder · XOR gives the sum bit, AND gives the carry');
+  return {
+    grid,
+    meta: {
+      title: 'Half adder',
+      readouts: [
+        { label: 'A', cells: [[-1, 0]] },
+        { label: 'B', cells: [[-1, 2]] },
+        { label: 'Carry Sum', cells: [[1, 6], [3, 6]], result: true },
+      ],
+    },
+    io: { a: [-1, 0], b: [-1, 2], carry: [1, 6], sum: [3, 6] },
+  };
+}
+
+const GALLERY = `
+.o==.......o==.......o==................
+...=.........=.........=................
+...A==L......R==L......X==L....o==N==L..
+...=.........=.........=................
+.o==.......o==.......o==................
+........................................
+........................................
+.C=====L......o.........................
+.=............=.........................
+.===D==L...o==+===L.....................
+..............=.........................
+..............L.........................
+`;
+
+export function gallery() {
+  const grid = parseLayout(GALLERY, {
+    legend: { D: { type: 'delay', dir: 0, delay: 3 }, C: { type: 'clock', period: 8 } },
+  });
+  const p = painter(grid);
+  p.label(0, -2, 'Parts gallery · tap toggles with the Hand tool');
+  p.label(4, 5, 'AND', 'center');
+  p.label(14, 5, 'OR', 'center');
+  p.label(24, 5, 'XOR', 'center');
+  p.label(34, 4, 'NOT', 'center');
+  p.label(9, 7, 'clock');
+  p.label(9, 9, '3-tick delay');
+  p.label(20, 9, 'bridge');
+  return { grid, meta: { title: 'Parts gallery' } };
+}
+
+export const EXAMPLES = [
+  { id: 'gallery', name: 'Parts gallery', build: gallery },
+  { id: 'half-adder', name: 'Half adder', build: halfAdder },
+  { id: 'full-adder', name: 'Full adder', build: fullAdder },
+  { id: 'adder4', name: '4-bit adder', build: adder4 },
+];

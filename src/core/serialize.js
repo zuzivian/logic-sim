@@ -1,0 +1,148 @@
+// Board <-> plain data <-> compact share string.
+//
+// Board data: { v: 1, cells: [[x, y, code], ...], meta? }
+// Cell codes are short strings so share links stay small:
+//   t trace   b bridge   s spring   l lamp
+//   g0 / g1   toggle off / on
+//   n<d> a<d> o<d> x<d>   NOT / AND / OR / XOR facing d (0 E, 1 S, 2 W, 3 N)
+//   d<d>.<n>  delay facing d, n ticks
+//   c<p>      clock with period p
+//   L<align>:<text>   label (align: '' left, 'c' centre)
+//
+// Share string: '1' + base64url(deflate-raw(JSON)), or '0' + base64url(JSON)
+// when the runtime has no CompressionStream.
+import { Grid } from './grid.js';
+import { parseKey } from './grid.js';
+import { TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, clampInt } from './engine.js';
+
+const GATE_CODE = { not: 'n', and: 'a', or: 'o', xor: 'x' };
+const CODE_GATE = { n: 'not', a: 'and', o: 'or', x: 'xor' };
+
+export function encodeCell(c) {
+  switch (c.type) {
+    case 'trace': return 't';
+    case 'bridge': return 'b';
+    case 'source': return 's';
+    case 'lamp': return 'l';
+    case 'switch': return c.on ? 'g1' : 'g0';
+    case 'delay': return `d${c.dir & 3}.${c.delay ?? 2}`;
+    case 'clock': return `c${c.period ?? 8}`;
+    case 'label': return `L${c.align === 'center' ? 'c' : ''}:${c.text ?? ''}`;
+    default:
+      if (GATE_CODE[c.type]) return `${GATE_CODE[c.type]}${c.dir & 3}`;
+      throw new Error(`cannot encode cell type ${c.type}`);
+  }
+}
+
+// Returns a cell, or null for anything unrecognised (so a bad or newer link
+// degrades instead of crashing).
+export function decodeCell(code) {
+  if (typeof code !== 'string' || !code) return null;
+  const head = code[0];
+  const rest = code.slice(1);
+  const dir = () => clampInt(rest[0] ?? 0, 0, 3);
+  switch (head) {
+    case 't': return { type: 'trace' };
+    case 'b': return { type: 'bridge' };
+    case 's': return { type: 'source' };
+    case 'l': return { type: 'lamp' };
+    case 'g': return { type: 'switch', on: rest === '1' };
+    case 'd': return { type: 'delay', dir: dir(), delay: clampInt(rest.split('.')[1] ?? 2, 1, DELAY_MAX) };
+    case 'c': return { type: 'clock', period: clampInt(rest || 8, PERIOD_MIN, PERIOD_MAX) };
+    case 'L': {
+      const i = rest.indexOf(':');
+      if (i < 0) return null;
+      const cell = { type: 'label', text: rest.slice(i + 1).slice(0, 200) };
+      if (rest.slice(0, i) === 'c') cell.align = 'center';
+      return cell;
+    }
+    default:
+      if (CODE_GATE[head]) return { type: CODE_GATE[head], dir: dir() };
+      return null;
+  }
+}
+
+export function boardToData(grid, meta) {
+  const cells = [];
+  for (const [k, c] of grid.cells) {
+    const [x, y] = parseKey(k);
+    cells.push([x, y, encodeCell(c)]);
+  }
+  cells.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const data = { v: 1, cells };
+  if (meta && Object.keys(meta).length) data.meta = meta;
+  return data;
+}
+
+const MAX_CELLS = 50000;
+
+export function dataToBoard(data, grid = new Grid()) {
+  if (!data || data.v !== 1 || !Array.isArray(data.cells)) throw new Error('not a Sparkloom board');
+  grid.clear();
+  for (const entry of data.cells.slice(0, MAX_CELLS)) {
+    if (!Array.isArray(entry)) continue;
+    const [x, y, code] = entry;
+    if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
+    const cell = decodeCell(code);
+    if (cell && TYPES[cell.type]) grid.set(x, y, cell);
+  }
+  return { grid, meta: sanitizeMeta(data.meta) };
+}
+
+function sanitizeMeta(meta) {
+  if (!meta || typeof meta !== 'object') return {};
+  const out = {};
+  if (typeof meta.title === 'string') out.title = meta.title.slice(0, 100);
+  if (Array.isArray(meta.readouts)) {
+    out.readouts = meta.readouts
+      .filter((r) => r && Array.isArray(r.cells))
+      .slice(0, 8)
+      .map((r) => ({
+        label: String(r.label ?? '').slice(0, 20),
+        cells: r.cells.filter((c) => Array.isArray(c) && c.every(Number.isInteger)).slice(0, 16),
+        ...(r.result ? { result: true } : {}),
+      }));
+  }
+  return out;
+}
+
+// --- Share strings -------------------------------------------------------
+
+function toBase64Url(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(s) {
+  const b64 = s.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+async function pipe(bytes, stream) {
+  const out = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+  return new Uint8Array(await out.arrayBuffer());
+}
+
+export async function packBoard(data) {
+  const bytes = new TextEncoder().encode(JSON.stringify(data));
+  if (typeof CompressionStream === 'function') {
+    return '1' + toBase64Url(await pipe(bytes, new CompressionStream('deflate-raw')));
+  }
+  return '0' + toBase64Url(bytes);
+}
+
+const MAX_PACKED = 2_000_000;
+
+export async function unpackBoard(s) {
+  if (typeof s !== 'string' || s.length < 2 || s.length > MAX_PACKED) throw new Error('bad share string');
+  let bytes = fromBase64Url(s.slice(1));
+  if (s[0] === '1') bytes = await pipe(bytes, new DecompressionStream('deflate-raw'));
+  else if (s[0] !== '0') throw new Error('unknown share format');
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
