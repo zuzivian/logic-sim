@@ -27,13 +27,91 @@ export const opp = (d) => (d + 2) & 3;
 const ALL_OUT = Object.freeze(['out', 'out', 'out', 'out']);
 const ALL_IN = Object.freeze(['in', 'in', 'in', 'in']);
 
+// Ports for a part facing `dir`: output at the front, inputs on the listed
+// sides (relative: 'back', 'left', 'right'), nothing elsewhere.
+const portCache = new Map();
+function facing(dir = 0, inputs = ['back', 'left', 'right']) {
+  const id = `${dir}:${inputs.join()}`;
+  let p = portCache.get(id);
+  if (!p) {
+    const arr = ['none', 'none', 'none', 'none'];
+    arr[dir & 3] = 'out';
+    const rel = { back: 2, left: 3, right: 1 };
+    for (const side of inputs) arr[(dir + rel[side]) & 3] = 'in';
+    p = Object.freeze(arr);
+    portCache.set(id, p);
+  }
+  return p;
+}
+
+// A gate combines only the inputs that are actually wired to something, so
+// a two-input gate can take its inputs from any two of its three input sides.
+const gate = (combine) => ({
+  ports: (c) => facing(c.dir),
+  directional: true,
+  step: (c, ins) => combine(ins.filter((v) => v !== null)),
+});
+
+export const DELAY_MAX = 16;
+export const PERIOD_MIN = 2;
+export const PERIOD_MAX = 64;
+
 // Component catalogue. `output(cell, state)` = stateless driver,
 // `step(cell, inputs, state)` = clocked component (returns next output).
+// Inputs passed to step are 0/1 per side, or null for an unwired port.
 export const TYPES = {
   trace: { wire: true },
+  bridge: { wire: true, crossing: true },
   source: { ports: () => ALL_OUT, output: () => 1 },
   switch: { ports: () => ALL_OUT, output: (c) => (c.on ? 1 : 0) },
   lamp: { ports: () => ALL_IN, reader: true },
+  not: {
+    ports: (c) => facing(c.dir, ['back']),
+    directional: true,
+    step: (c, ins) => (ins[(c.dir + 2) & 3] ? 0 : 1),
+  },
+  and: gate((v) => (v.length > 0 && v.every(Boolean) ? 1 : 0)),
+  or: gate((v) => (v.some(Boolean) ? 1 : 0)),
+  xor: gate((v) => v.reduce((a, b) => a ^ b, 0)),
+  // Delay: a shift register. Its output follows the back input after
+  // `delay` ticks (1 tick = the same as any gate).
+  delay: {
+    ports: (c) => facing(c.dir, ['back']),
+    directional: true,
+    step: (c, ins, st) => {
+      const n = clampInt(c.delay ?? 2, 1, DELAY_MAX);
+      const buf = (st.buf ||= []);
+      buf.unshift(ins[(c.dir + 2) & 3] ? 1 : 0);
+      while (buf.length > n) buf.pop();
+      while (buf.length < n) buf.push(0);
+      return buf[n - 1];
+    },
+  },
+  // Clock: drives all four sides. High for the first ceil(period/2) ticks of
+  // each period, low for the rest.
+  clock: {
+    ports: () => ALL_OUT,
+    step: (c, ins, st) => {
+      const period = clampInt(c.period ?? 8, PERIOD_MIN, PERIOD_MAX);
+      st.phase = ((st.phase ?? -1) + 1) % period;
+      return st.phase < Math.ceil(period / 2) ? 1 : 0;
+    },
+  },
+};
+
+export function clampInt(v, lo, hi) {
+  v = Math.round(Number(v));
+  return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo;
+}
+
+// Node id for the side `d` of a wire cell. A bridge carries two independent
+// nets: east-west and north-south.
+function wireNode(k, cell, d) {
+  return cell.type === 'bridge' ? `${k}#${d & 1 ? 'v' : 'h'}` : k;
+}
+export const nodeCell = (id) => {
+  const i = id.indexOf('#');
+  return i < 0 ? id : id.slice(0, i);
 };
 
 export class Engine {
@@ -83,21 +161,24 @@ export class Engine {
       const [x, y] = parseKey(k);
       const T = TYPES[c.type];
       if (T.wire) {
-        const a = node(k);
-        let conn = 0;
+        const ids = T.crossing ? [`${k}#h`, `${k}#v`] : [k];
+        for (const id of ids) {
+          node(id);
+          conns.set(id, 0);
+        }
         for (let d = 0; d < 4; d++) {
+          const id = wireNode(k, c, d);
+          const a = node(id);
           const nk = key(x + DIRS[d][0], y + DIRS[d][1]);
           const n = cells.get(nk);
           if (!n) continue;
           if (TYPES[n.type].wire) {
-            union(a, node(nk));
-            conn |= 1 << d;
+            union(a, node(wireNode(nk, n, opp(d))));
           } else if (portAt(n, opp(d)) !== 'none') {
             union(a, node(`${nk}:${opp(d)}`));
-            conn |= 1 << d;
-          }
+          } else continue;
+          conns.set(id, conns.get(id) | (1 << d));
         }
-        conns.set(k, conn);
       } else {
         const ports = T.ports(c);
         for (let d = 0; d < 4; d++) {
@@ -163,28 +244,34 @@ export class Engine {
       for (const [k, d] of net.drivers) {
         const [x, y] = parseKey(k);
         const nk = key(x + DIRS[d][0], y + DIRS[d][1]);
-        const w = wires.get(nk);
-        if (w && !seen.has(nk)) {
-          seen.add(nk);
+        const n = cells.get(nk);
+        if (!n || !TYPES[n.type].wire) continue;
+        const id = wireNode(nk, n, opp(d));
+        const w = wires.get(id);
+        if (w && !seen.has(id)) {
+          seen.add(id);
           w.dist = 0;
           w.enter = opp(d);
-          queue.push(nk);
+          queue.push(id);
         }
       }
       for (let qi = 0; qi < queue.length; qi++) {
-        const k = queue[qi];
-        const w = wires.get(k);
-        const [x, y] = parseKey(k);
+        const id = queue[qi];
+        const w = wires.get(id);
+        const [x, y] = parseKey(nodeCell(id));
         for (let d = 0; d < 4; d++) {
           if (!(w.conn & (1 << d))) continue;
           const nk = key(x + DIRS[d][0], y + DIRS[d][1]);
-          const nw = wires.get(nk);
-          if (!nw || seen.has(nk)) continue;
-          seen.add(nk);
+          const n = cells.get(nk);
+          if (!TYPES[n.type].wire) continue;
+          const nid = wireNode(nk, n, opp(d));
+          const nw = wires.get(nid);
+          if (!nw || seen.has(nid)) continue;
+          seen.add(nid);
           nw.dist = w.dist + 1;
           nw.enter = opp(d);
           if (nw.dist > net.maxDist) net.maxDist = nw.dist;
-          queue.push(nk);
+          queue.push(nid);
         }
       }
     }
@@ -203,7 +290,9 @@ export class Engine {
       st.arrive = [0, 0, 0, 0];
       const [x, y] = parseKey(k);
       for (let d = 0; d < 4; d++) {
-        const w = wires.get(key(x + DIRS[d][0], y + DIRS[d][1]));
+        const nk = key(x + DIRS[d][0], y + DIRS[d][1]);
+        const n = cells.get(nk);
+        const w = n && TYPES[n.type].wire && wires.get(wireNode(nk, n, opp(d)));
         if (w) st.arrive[d] = w.dist + 1;
       }
       comps.set(k, st);
@@ -272,13 +361,15 @@ export class Engine {
     }
   }
 
+  // Per side: the net value for a wired input port, or null if the port is
+  // not an input or touches nothing.
   inputsOf(k, cell) {
     const ports = TYPES[cell.type].ports(cell);
-    const ins = [0, 0, 0, 0];
+    const ins = [null, null, null, null];
     for (let d = 0; d < 4; d++) {
       if (ports[d] !== 'in') continue;
-      const n = this.portNet.get(`${k}:${d}`);
-      ins[d] = n === undefined ? 0 : this.nets[n].value;
+      const net = this.nets[this.portNet.get(`${k}:${d}`)];
+      if (net.wires.length + net.drivers.length + net.readers.length > 1) ins[d] = net.value;
     }
     return ins;
   }
@@ -311,8 +402,8 @@ export class Engine {
   }
 
   // Convenience for tests and UI.
-  wireAt(x, y) {
-    return this.wires.get(key(x, y));
+  wireAt(x, y, axis) {
+    return this.wires.get(axis ? `${key(x, y)}#${axis}` : key(x, y));
   }
   compAt(x, y) {
     return this.comps.get(key(x, y));
@@ -320,6 +411,8 @@ export class Engine {
   isLit(x, y) {
     const w = this.wireAt(x, y);
     if (w) return !!w.lit;
+    const h = this.wireAt(x, y, 'h'), v = this.wireAt(x, y, 'v');
+    if (h || v) return !!((h && h.lit) || (v && v.lit));
     const c = this.compAt(x, y);
     return !!(c && (c.lit ?? c.out));
   }
