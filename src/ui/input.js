@@ -4,8 +4,6 @@
 // Touch: one finger = current tool, two fingers = pan + pinch zoom.
 // The Hand tool pans on drag and flips toggles on tap.
 
-const PLACEABLE = new Set(['trace', 'source', 'switch', 'lamp']);
-
 export class Input {
   constructor(canvas, view, app) {
     this.canvas = canvas;
@@ -136,4 +134,3 @@ export class Input {
   }
 }
 
-export { PLACEABLE };

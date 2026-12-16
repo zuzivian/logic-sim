@@ -1,11 +1,12 @@
 # Sparkloom (working title)
 
 A browser sandbox for building logic circuits on a grid. You lay traces, drop in
-springs, toggles and lamps, and watch the signal run along the wires. It's a
-static site with no backend, no accounts and no third-party requests.
+springs, toggles, gates, delays and clocks, and watch the signal run along the
+wires. It's a static site with no backend, no accounts and no third-party
+requests.
 
-![Demo board with live traces](docs/screenshot-desktop.png)
-![A wave of signal travelling toward a lamp after a toggle is flipped](docs/screenshot-wave.png)
+![Gate gallery: AND, OR, XOR and NOT with toggles, a clock with a delayed copy, and a bridge crossing](docs/screenshot-gates.png)
+![Close-up: a selected clock with its period set to 4 in the inspector, a 3-tick delay, and both halves of a bridge live](docs/screenshot-clock.png)
 
 ## Run it
 
@@ -33,15 +34,39 @@ There's no build step and no dependencies.
 | **Spring** | A source that is always on. |
 | **Toggle** | A switch the player flips. Tap it with the Hand tool. |
 | **Lamp** | Lights when any trace touching it is live. |
+| **Bridge** | A crossing. East–west and north–south are two separate traces. |
+| **NOT / AND / OR / XOR** | Gates. Each faces a direction and outputs from the front. |
+| **Delay** | Repeats its back input after *N* ticks (1–16). |
+| **Clock** | Drives all four sides. High for the first half of each period (2–64 ticks). |
 
-Gates, a delay element and a clock come in slice 2. Save/load and the adders
-come in slice 3.
+Save/load and the adders come in slice 3.
+
+### Why four gates, not one universal gate
+
+Every circuit could be built from NAND alone, but that turns a single XOR into
+four parts and a tangle of trace, and the 4-bit adder would be roughly four
+times bigger. Sparkloom is meant to be fun to read at a glance, so it ships the
+four gates people think in. Each gate is one cell with one tick of delay.
+
+- **Inputs**: a gate takes input from its back and both sides. It combines
+  **only the sides that are wired**, so a two-input gate can take its pair from
+  any two of those three sides. An AND with one wired input acts as a buffer.
+- **NOT** reads only its back side. An unwired NOT outputs 1.
+- **XOR** is parity: on when an odd number of wired inputs are on. That makes a
+  three-input XOR the sum bit of a full adder, which slice 3 will use.
+- **Output** goes from the front only. The other sides don't connect at all, so
+  a trace that runs past a gate's side stays separate from its output.
 
 ## Controls
 
 | Input | Action |
 | --- | --- |
-| `1`–`6` or toolbar | Hand · Trace · Spring · Toggle · Lamp · Erase |
+| `H` `T` `B` `S` `G` `L` | Hand · Trace · Bridge · Spring · Toggle · Lamp |
+| `N` `A` `O` `X` `D` `C` `E` | NOT · AND · OR · XOR · Delay · Clock · Erase |
+| `R` | Rotate the selected part or the part under the cursor. Otherwise it sets the facing for the next part placed. |
+| `[` / `]` | Lower or raise the selected part's delay or period, or the default for the next part placed |
+| Hand: tap a part | Select it, so the inspector in the top bar can rotate it or change its number. `Esc` deselects and `Delete` removes it. |
+| Click a part with its own tool | Toggle flips, gate turns |
 | Left drag | Use the current tool. Traces paint along the drag, and fast diagonal drags fill in orthogonal steps so the trace stays connected. |
 | Hand: drag / tap | Pan / flip a toggle |
 | Right or middle drag | Pan |
@@ -60,8 +85,11 @@ The core is pure and DOM-free, so `node:test` drives it directly.
   a `version` so the engine knows when to rebuild.
 - **Ports**. Each component exposes four ports (E, S, W, N), and each port is
   `out`, `in` or `none`. Springs and toggles are all-`out`, and lamps are all-`in`.
-  Slice 2 gates use the same scheme with a facing direction: inputs at the back
-  and sides, output at the front.
+  Gates and delays use a facing direction: output at the front, inputs at the
+  back and sides (back only for NOT and delay), and `none` elsewhere. The clock
+  is all-`out`.
+- **Bridge**. A bridge cell holds two trace nodes, one east–west and one
+  north–south. Each joins only neighbours on its own axis.
 - **Nets**. Union-find joins each trace to its trace neighbours and to any port
   facing it. Ports that face each other directly also join. Each connected group
   is a net. A net is high when any `out` port in it is high (wired-OR). Traces
@@ -71,7 +99,13 @@ The core is pure and DOM-free, so `node:test` drives it directly.
   component computes its next output from the current net values first, and only
   then do they all commit together. After that `settle()` re-derives the nets.
   One gate costs exactly one tick of delay, which keeps circuit timing easy to
-  reason about and is what the slice-3 adder test will rely on. Edits and toggle
+  reason about and is what the slice-3 adder test will rely on.
+  Because every gate samples before any gate commits, feedback loops are well
+  defined. A ring of three NOTs oscillates with period 6, and two buffers in a
+  ring swap values on every tick; both cases are tested.
+- **Delay** is a shift register of length *N*, so *N* = 1 behaves like a plain
+  buffer. **Clock** keeps a phase counter. Changing either number takes effect
+  on the next tick without resetting anything. Edits and toggle
   flips call `settle()` without advancing time, so the board responds even when
   paused.
 - **Waves**. A trace net logically changes all at once. The engine also records,
@@ -92,8 +126,13 @@ The core is pure and DOM-free, so `node:test` drives it directly.
   the direction of flow at a glance. Sparks are off under
   `prefers-reduced-motion`.
 - **Palette**. Night-workshop dark: slate board, amber for live current, mint for
-  sources and on-states, rose for erase. All of it is drawn in code, so there are
-  no image assets.
+  sources and on-states, rose for erase. Each gate has its own accent colour.
+  Gate bodies rotate with their facing, and a nub on the front lights with the
+  output. A delay shows its pipeline as dots, and a clock shows a sweep through
+  its period. On a bridge the north–south trace draws over the east–west one
+  with a small gap. All of it is drawn in code, so there are no image assets.
+- **Tools**. On desktop the tools sit in a column on the left. On phones they
+  move to a dock along the bottom that scrolls sideways.
 - **Mobile**. The tools move to a bottom dock and the canvas uses
   `touch-action: none`. The board supports two-finger pan and pinch.
 
@@ -108,10 +147,11 @@ src/core/layout.js   ASCII → grid helper (tests + demo)
 src/ui/view.js       canvas renderer
 src/ui/input.js      pointer / wheel / touch
 test/engine.test.js  propagation, OR-ing, tick ordering, determinism
+test/gates.test.js   truth tables, facing, delay, clock, bridge, feedback loops
 ```
 
 ## Roadmap
 
-1. **Slice 1** (this one): editor, spring/toggle/trace/lamp, tick engine, flow animation, play/pause/step.
-2. **Slice 2**: NOT/AND/OR/XOR gates, a trace crossing, a delay, and a clock with a settable period.
+1. **Slice 1** (done): editor, spring/toggle/trace/lamp, tick engine, flow animation, play/pause/step.
+2. **Slice 2** (this one): NOT/AND/OR/XOR gates, a bridge crossing, a delay, a clock with a settable period, and the inspector.
 3. **Slice 3**: save/load, share link, half and full adders, and the 4-bit adder demo with a test over all 256 input pairs.

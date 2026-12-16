@@ -1,7 +1,7 @@
 // Canvas renderer. Draws the board every animation frame; signal changes
 // are drawn as waves that travel from each net's drivers, plus little
 // sparks that drift along live traces so current visibly "flows".
-import { DIRS, TYPES } from '../core/engine.js';
+import { DIRS, TYPES, nodeCell } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
 
 export const CELL = 32; // world units per cell at zoom 1
@@ -23,6 +23,18 @@ export const PALETTE = {
   lampOn: '#ffd56b',
   erase: '#ff6b7a',
   hover: 'rgba(255, 255, 255, 0.35)',
+  select: '#9db4ff',
+  text: '#e6e8f0',
+};
+
+// Accent colours for parts; labels are plain logic names.
+export const GATE_STYLE = {
+  not: { label: 'NOT', accent: '#ff8fa3' },
+  and: { label: 'AND', accent: '#8fb8ff' },
+  or: { label: 'OR', accent: '#c49bff' },
+  xor: { label: 'XOR', accent: '#7fe0ff' },
+  delay: { label: 'DLY', accent: '#c9cfdf' },
+  clock: { label: 'CLK', accent: '#9be37a', dim: '#4c6a40' },
 };
 
 const MAX_STEP_MS = 45; // fastest a wave may crawl per cell
@@ -45,6 +57,8 @@ export class View {
     this.dpr = 1;
     this.hover = null; // [x, y]
     this.tool = 'hand';
+    this.ghost = {}; // placement settings for the ghost preview (dir, period, delay)
+    this.selected = null;
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.resize();
   }
@@ -67,7 +81,7 @@ export class View {
   }
 
   zoomAt(sx, sy, factor) {
-    const z = Math.min(4, Math.max(0.3, this.zoom * factor));
+    const z = Math.min(4, Math.max(0.25, this.zoom * factor));
     const k = z / this.zoom;
     this.ox = sx - (sx - this.ox) * k;
     this.oy = sy - (sy - this.oy) * k;
@@ -83,7 +97,7 @@ export class View {
     }
     const cols = bounds.maxX - bounds.minX + 1 + pad * 2;
     const rows = bounds.maxY - bounds.minY + 1 + pad * 2;
-    this.zoom = Math.min(2.2, Math.max(0.4, Math.min(this.w / (cols * CELL), this.h / (rows * CELL))));
+    this.zoom = Math.min(2.2, Math.max(0.25, Math.min(this.w / (cols * CELL), this.h / (rows * CELL))));
     const cs = this.cs;
     this.ox = this.w / 2 - ((bounds.minX + bounds.maxX + 1) / 2) * cs;
     this.oy = this.h / 2 - ((bounds.minY + bounds.maxY + 1) / 2) * cs;
@@ -124,87 +138,104 @@ export class View {
     }
 
     const visible = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
-    const dim = new Path2D();
-    const lit = new Path2D();
-    const sparks = new Path2D();
+    // Two layers so the north-south half of a bridge draws over the
+    // east-west half.
+    const layer = () => ({ dim: new Path2D(), lit: new Path2D(), sparks: new Path2D() });
+    const base = layer();
+    const over = layer();
     const sparkR = Math.max(1.2, cs * 0.06);
     const gap = SPARK_GAP * cs;
     const drift = this.reducedMotion ? 0 : (now / 1000) * SPARK_SPEED * cs;
 
-    // Adds the lit part of an arm [from -> to] at fraction f to `lit`, and
-    // sparks along it. `L` is the path length from the driver to `from`.
-    const armLit = (fx, fy, tx, ty, f, on, L) => {
-      let a = on ? 0 : f;
-      let b = on ? f : 1;
+    // Adds the lit part of an arm [from -> to] at fraction f, plus sparks
+    // along it. `L` is the path length from the driver to `from`.
+    const armLit = (Ly, fx, fy, tx, ty, f, on, L) => {
+      const a = on ? 0 : f;
+      const b = on ? f : 1;
       if (b <= a) return;
-      const ax = fx + (tx - fx) * a, ay = fy + (ty - fy) * a;
-      const bx = fx + (tx - fx) * b, by = fy + (ty - fy) * b;
-      lit.moveTo(ax, ay);
-      lit.lineTo(bx, by);
-      if (!gap) return;
+      Ly.lit.moveTo(fx + (tx - fx) * a, fy + (ty - fy) * a);
+      Ly.lit.lineTo(fx + (tx - fx) * b, fy + (ty - fy) * b);
       // Spark positions s along the arm satisfy (L + s - drift) mod gap == 0.
-      const len = half;
-      let s = (((drift - L) % gap) + gap) % gap;
-      for (; s <= len; s += gap) {
-        const u = s / len;
+      for (let s = (((drift - L) % gap) + gap) % gap; s <= half; s += gap) {
+        const u = s / half;
         if (u < a || u > b) continue;
         const px = fx + (tx - fx) * u, py = fy + (ty - fy) * u;
-        sparks.moveTo(px + sparkR, py);
-        sparks.arc(px, py, sparkR, 0, Math.PI * 2);
+        Ly.sparks.moveTo(px + sparkR, py);
+        Ly.sparks.arc(px, py, sparkR, 0, Math.PI * 2);
       }
     };
 
-    for (const [k, w] of engine.wires) {
+    for (const [id, w] of engine.wires) {
+      const k = nodeCell(id);
       const [x, y] = parseKey(k);
       if (!visible(x, y)) continue;
+      const bridge = id !== k;
+      const Ly = bridge && id.endsWith('#v') ? over : base;
       const cx = x * cs + this.ox + half;
       const cy = y * cs + this.oy + half;
-      if (!w.conn) {
-        dim.moveTo(cx + cs * 0.13, cy);
-        dim.arc(cx, cy, cs * 0.13, 0, Math.PI * 2);
-      }
-      for (let d = 0; d < 4; d++) {
-        if (w.conn & (1 << d)) {
-          dim.moveTo(cx, cy);
-          dim.lineTo(cx + DIRS[d][0] * half, cy + DIRS[d][1] * half);
+      if (bridge) {
+        // Always show the full crossing so a bridge reads as a bridge.
+        const vert = Ly === over;
+        Ly.dim.moveTo(cx - (vert ? 0 : half), cy - (vert ? half : 0));
+        Ly.dim.lineTo(cx + (vert ? 0 : half), cy + (vert ? half : 0));
+      } else if (!w.conn) {
+        Ly.dim.moveTo(cx + cs * 0.13, cy);
+        Ly.dim.arc(cx, cy, cs * 0.13, 0, Math.PI * 2);
+      } else {
+        for (let d = 0; d < 4; d++) {
+          if (w.conn & (1 << d)) {
+            Ly.dim.moveTo(cx, cy);
+            Ly.dim.lineTo(cx + DIRS[d][0] * half, cy + DIRS[d][1] * half);
+          }
         }
       }
       const t = this.waveT(w.changeAt, w.dist, w.net, now, windowMs);
       if (!w.lit && t >= 1) continue; // dark and settled
-      const base = w.dist * cs;
+      const L0 = w.dist * cs;
       if (w.enter >= 0) {
         const ex = cx + DIRS[w.enter][0] * half, ey = cy + DIRS[w.enter][1] * half;
-        armLit(ex, ey, cx, cy, clamp01(t * 2), w.lit, base);
+        armLit(Ly, ex, ey, cx, cy, clamp01(t * 2), w.lit, L0);
       }
       const fOut = clamp01(t * 2 - 1);
       let any = false;
       for (let d = 0; d < 4; d++) {
         if (d === w.enter || !(w.conn & (1 << d))) continue;
         any = true;
-        armLit(cx, cy, cx + DIRS[d][0] * half, cy + DIRS[d][1] * half, fOut, w.lit, base + half);
+        armLit(Ly, cx, cy, cx + DIRS[d][0] * half, cy + DIRS[d][1] * half, fOut, w.lit, L0 + half);
       }
-      if (!any && w.enter < 0 && w.lit) {
-        lit.moveTo(cx + cs * 0.11, cy);
-        lit.arc(cx, cy, cs * 0.11, 0, Math.PI * 2);
+      if (!any && w.enter < 0 && w.lit && !bridge) {
+        Ly.lit.moveTo(cx + cs * 0.11, cy);
+        Ly.lit.arc(cx, cy, cs * 0.11, 0, Math.PI * 2);
       }
     }
 
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = P.traceOff;
-    ctx.lineWidth = cs * 0.26;
-    ctx.stroke(dim);
-    ctx.strokeStyle = P.traceGlow;
-    ctx.lineWidth = cs * 0.62;
-    ctx.stroke(lit);
-    ctx.strokeStyle = P.traceOn;
-    ctx.lineWidth = cs * 0.22;
-    ctx.stroke(lit);
-    ctx.strokeStyle = P.traceCore;
-    ctx.lineWidth = cs * 0.07;
-    ctx.stroke(lit);
-    ctx.fillStyle = P.spark;
-    ctx.fill(sparks);
+    const strokeLayer = (Ly, underlay) => {
+      if (underlay) {
+        ctx.lineCap = 'butt';
+        ctx.strokeStyle = P.bg;
+        ctx.lineWidth = cs * 0.46;
+        ctx.stroke(Ly.dim);
+        ctx.lineCap = 'round';
+      }
+      ctx.strokeStyle = P.traceOff;
+      ctx.lineWidth = cs * 0.26;
+      ctx.stroke(Ly.dim);
+      ctx.strokeStyle = P.traceGlow;
+      ctx.lineWidth = cs * 0.62;
+      ctx.stroke(Ly.lit);
+      ctx.strokeStyle = P.traceOn;
+      ctx.lineWidth = cs * 0.22;
+      ctx.stroke(Ly.lit);
+      ctx.strokeStyle = P.traceCore;
+      ctx.lineWidth = cs * 0.07;
+      ctx.stroke(Ly.lit);
+      ctx.fillStyle = P.spark;
+      ctx.fill(Ly.sparks);
+    };
+    strokeLayer(base, false);
+    strokeLayer(over, true);
 
     // Components.
     for (const [k, c] of engine.grid.cells) {
@@ -214,16 +245,34 @@ export class View {
       this.drawComponent(c, engine.comps.get(k), x, y, x * cs + this.ox, y * cs + this.oy, cs, now, windowMs, 1);
     }
 
+    this.drawSelection();
     this.drawHover(now, windowMs);
   }
 
-  drawStubs(x, y, sx, sy, cs, on) {
+  drawSelection() {
+    if (!this.selected) return;
+    const { ctx } = this;
+    const cs = this.cs;
+    const [x, y] = this.selected;
+    ctx.save();
+    ctx.strokeStyle = PALETTE.select;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([cs * 0.14, cs * 0.1]);
+    ctx.beginPath();
+    ctx.roundRect(x * cs + this.ox + 1, y * cs + this.oy + 1, cs - 2, cs - 2, cs * 0.18);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawStubs(c, x, y, sx, sy, cs, on) {
     // Short leads from a component body out to any trace it touches.
     const { ctx } = this;
     const cells = this.engine.grid.cells;
+    const ports = TYPES[c.type].ports(c);
     const half = cs / 2;
     ctx.lineCap = 'butt';
     for (let d = 0; d < 4; d++) {
+      if (ports[d] === 'none') continue;
       const n = cells.get(`${x + DIRS[d][0]},${y + DIRS[d][1]}`);
       if (!n || !TYPES[n.type].wire) continue;
       const cx = sx + half, cy = sy + half;
@@ -251,7 +300,7 @@ export class View {
         const n = this.engine.portNet.get(`${x},${y}:${d}`);
         return n !== undefined && this.engine.nets[n].value && this.engine.nets[n].wires.length ? 1 : 0;
       });
-      this.drawStubs(x, y, sx, sy, cs, ports);
+      this.drawStubs(c, x, y, sx, sy, cs, ports);
     }
 
     if (c.type === 'source') {
@@ -319,8 +368,96 @@ export class View {
       ctx.arc(cx, cy, cs * 0.22, 0, Math.PI * 2);
       ctx.fillStyle = mix(P.lampOff, P.lampOn, glow);
       ctx.fill();
+    } else if (GATE_STYLE[c.type]) {
+      this.drawPart(c, st, sx, sy, cs, now);
     }
     ctx.restore();
+  }
+
+  // Directional parts (gates, delay) and the clock.
+  drawPart(c, st, sx, sy, cs, now) {
+    const { ctx } = this;
+    const P = PALETTE;
+    const style = GATE_STYLE[c.type];
+    const cx = sx + cs / 2, cy = sy + cs / 2;
+    const out = st ? st.out : 0;
+    const line = Math.max(1, cs * 0.05);
+
+    if (c.type === 'clock') {
+      const period = c.period ?? 8;
+      const phase = st && st.phase !== undefined ? st.phase : -1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, cs * 0.38, 0, Math.PI * 2);
+      ctx.fillStyle = P.body;
+      ctx.fill();
+      ctx.lineWidth = line;
+      ctx.strokeStyle = out ? style.accent : P.bodyEdge;
+      ctx.stroke();
+      // Sweep: how far through the period we are.
+      const frac = (phase + 1) / period;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, cs * 0.3, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+      ctx.closePath();
+      ctx.fillStyle = out ? style.accent : style.dim;
+      ctx.globalAlpha *= out ? 0.9 : 0.6;
+      ctx.fill();
+      ctx.globalAlpha /= out ? 0.9 : 0.6;
+      if (cs >= 18) this.label(String(period), cx, cy, cs * 0.26, P.text, P.body);
+      return;
+    }
+
+    // Body, rotated to face c.dir: output nub on the front edge.
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(((c.dir || 0) * Math.PI) / 2);
+    ctx.beginPath();
+    ctx.roundRect(-cs * 0.36, -cs * 0.34, cs * 0.66, cs * 0.68, [cs * 0.12, cs * 0.3, cs * 0.3, cs * 0.12]);
+    ctx.fillStyle = P.body;
+    ctx.fill();
+    ctx.lineWidth = line;
+    ctx.strokeStyle = style.accent;
+    ctx.stroke();
+    // Output nub.
+    ctx.beginPath();
+    ctx.arc(cs * 0.36, 0, cs * 0.09, 0, Math.PI * 2);
+    ctx.fillStyle = out ? P.traceOn : P.knobOff;
+    ctx.fill();
+    if (c.type === 'delay') {
+      // Pipeline dots, oldest nearest the output.
+      const n = c.delay ?? 2;
+      const buf = (st && st.buf) || [];
+      const shown = Math.min(n, 6);
+      for (let i = 0; i < shown; i++) {
+        const px = -cs * 0.22 + (shown === 1 ? cs * 0.2 : (i * cs * 0.4) / (shown - 1));
+        const v = buf[Math.round((i * (n - 1)) / Math.max(1, shown - 1))];
+        ctx.beginPath();
+        ctx.arc(px, cs * 0.18, cs * 0.045, 0, Math.PI * 2);
+        ctx.fillStyle = v ? P.traceOn : P.knobOff;
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    if (cs >= 18) {
+      const text = c.type === 'delay' ? `${c.delay ?? 2}` : style.label;
+      const dy = c.type === 'delay' ? -cs * 0.06 : 0;
+      this.label(text, cx - DIRS[c.dir || 0][0] * cs * 0.03, cy + dy, cs * (text.length > 2 ? 0.2 : 0.24), style.accent);
+    }
+  }
+
+  label(text, x, y, size, color, halo) {
+    const { ctx } = this;
+    ctx.font = `700 ${size}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (halo) {
+      ctx.lineWidth = size * 0.28;
+      ctx.strokeStyle = halo;
+      ctx.lineJoin = 'round';
+      ctx.strokeText(text, x, y + size * 0.05);
+    }
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y + size * 0.05);
   }
 
   drawHover(now, windowMs) {
@@ -346,7 +483,7 @@ export class View {
     }
     ctx.restore();
     if (!cell && tool !== 'hand' && tool !== 'erase') {
-      if (tool === 'trace') {
+      if (tool === 'trace' || tool === 'bridge') {
         ctx.save();
         ctx.globalAlpha = 0.45;
         ctx.fillStyle = PALETTE.traceOff;
@@ -355,7 +492,7 @@ export class View {
         ctx.fill();
         ctx.restore();
       } else {
-        this.drawComponent({ type: tool, on: false }, null, x, y, sx, sy, cs, now, windowMs, 0.45);
+        this.drawComponent({ type: tool, on: false, ...this.ghost }, null, x, y, sx, sy, cs, now, windowMs, 0.45);
       }
     }
   }
