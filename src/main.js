@@ -1,31 +1,15 @@
 import { Grid } from './core/grid.js';
 import { Engine, TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, clampInt } from './core/engine.js';
-import { parseLayout } from './core/layout.js';
+import { EXAMPLES } from './core/examples.js';
+import { boardToData, dataToBoard, packBoard, unpackBoard } from './core/serialize.js';
 import { View } from './ui/view.js';
 import { Input } from './ui/input.js';
+import { storage } from './ui/storage.js';
 
-// Gallery: AND / OR / XOR / NOT with toggles, a clock driving a lamp
-// directly and through a 3-tick delay, and two traces crossing on a bridge.
-const DEMO = `
-.o==.......o==.......o==................
-...=.........=.........=................
-...A==L......R==L......X==L....o==N==L..
-...=.........=.........=................
-.o==.......o==.......o==................
-........................................
-........................................
-.C=====L......o.........................
-.=............=.........................
-.===D==L...o==+===L.....................
-..............=.........................
-..............L.........................
-`;
-const DEMO_LEGEND = { D: { type: 'delay', dir: 0, delay: 3 }, C: { type: 'clock', period: 8 } };
-
-const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'delay', 'clock']);
+const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'delay', 'clock', 'label']);
 const NAMES = {
   trace: 'Trace', bridge: 'Bridge', source: 'Spring', switch: 'Toggle', lamp: 'Lamp',
-  not: 'NOT', and: 'AND', or: 'OR', xor: 'XOR', delay: 'Delay', clock: 'Clock',
+  not: 'NOT', and: 'AND', or: 'OR', xor: 'XOR', delay: 'Delay', clock: 'Clock', label: 'Label',
 };
 // The one numeric setting a part has, if any.
 const SETTING = {
@@ -45,6 +29,8 @@ const app = {
   tps: 4,
   lastTick: 0,
   selected: null, // [x, y] of a part picked with the Hand tool
+  meta: {}, // board metadata (title, readouts) carried through save/share
+  editedSinceLoad: false,
   // Settings for the next part placed.
   defaults: { dir: 0, delay: 2, period: 8 },
 
@@ -59,7 +45,14 @@ const app = {
   applyTool(tool, x, y, first) {
     const cell = grid.get(x, y);
     const now = performance.now();
-    if (tool === 'erase') {
+    if (tool === 'label') {
+      if (!first) return;
+      const text = prompt(cell && cell.type === 'label' ? 'Edit label' : 'Label text', cell && cell.type === 'label' ? cell.text : '');
+      if (text === null) return;
+      if (text.trim()) grid.set(x, y, { type: 'label', text: text.slice(0, 200) });
+      else if (cell && cell.type === 'label') grid.remove(x, y);
+      else return;
+    } else if (tool === 'erase') {
       grid.remove(x, y);
       if (this.selected && this.selected[0] === x && this.selected[1] === y) this.select(null);
     } else if (PLACEABLE.has(tool)) {
@@ -67,12 +60,55 @@ const app = {
         // Clicking a part with its own tool flips or turns it.
         if (tool === 'switch') engine.toggle(x, y, now);
         else if (TYPES[tool].directional) this.rotateAt(x, y);
+        this.markDirty();
         return;
       }
       if (cell && !first) return; // drags only fill empty cells
       grid.set(x, y, this.makeCell(tool));
     }
     engine.settle(now);
+    this.markDirty();
+  },
+
+  // Autosave shortly after any change.
+  markDirty() {
+    this.editedSinceLoad = true;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => storage.autosave(this.boardData()), 400);
+  },
+
+  boardData() {
+    return boardToData(grid, this.meta);
+  },
+
+  loadData(data, { fit = true } = {}) {
+    const { meta } = dataToBoard(data, grid);
+    this.meta = meta;
+    this.select(null);
+    engine.build(-Infinity);
+    if (fit) view.fit(grid.bounds());
+    this.editedSinceLoad = false;
+    readout.build(meta);
+  },
+
+  loadExample(id) {
+    const ex = EXAMPLES.find((e) => e.id === id) || EXAMPLES[0];
+    const { grid: g, meta } = ex.build();
+    this.loadData(boardToData(g, meta));
+    storage.autosave(this.boardData());
+  },
+
+  async share() {
+    let url;
+    try {
+      const packed = await packBoard(this.boardData());
+      url = `${location.origin}${location.pathname}#b=${packed}`;
+      await navigator.clipboard.writeText(url);
+      toast('Link copied. Anyone who opens it gets this board.');
+    } catch {
+      if (url) toast('Copy this link:', url);
+      else toast('Could not make a link for this board.');
+    }
   },
 
   endStroke() {},
@@ -80,7 +116,10 @@ const app = {
   // Hand-tool tap.
   interact(x, y) {
     const c = grid.get(x, y);
-    if (c && c.type === 'switch') engine.toggle(x, y, performance.now());
+    if (c && c.type === 'switch') {
+      engine.toggle(x, y, performance.now());
+      this.markDirty();
+    }
     else if (c && editable(c.type)) this.select([x, y]);
     else this.select(null);
   },
@@ -96,6 +135,7 @@ const app = {
     if (!c || !TYPES[c.type].directional) return false;
     grid.set(x, y, { ...c, dir: ((c.dir || 0) + 1) & 3 });
     engine.settle(performance.now());
+    this.markDirty();
     return true;
   },
 
@@ -115,6 +155,7 @@ const app = {
     const s = SETTING[t.type];
     if (t.cell) {
       t.cell[s.prop] = clampInt((t.cell[s.prop] ?? s.def) + delta, s.min, s.max);
+      this.markDirty();
     } else {
       this.defaults[s.prop] = clampInt(this.defaults[s.prop] + delta, s.min, s.max);
       view.ghost = { ...view.ghost, [s.prop]: this.defaults[s.prop] };
@@ -175,14 +216,6 @@ const app = {
     this.setPlaying(false);
     engine.tick(performance.now());
   },
-
-  loadDemo() {
-    grid.clear();
-    this.select(null);
-    parseLayout(DEMO, { grid, legend: DEMO_LEGEND });
-    engine.build(-Infinity);
-    view.fit(grid.bounds());
-  },
 };
 
 new Input(canvas, view, app);
@@ -202,20 +235,157 @@ speed.addEventListener('input', () => {
   app.tps = Number(speed.value);
   speedOut.textContent = `${app.tps}/s`;
 });
-document.getElementById('demo').addEventListener('click', () => app.loadDemo());
+document.getElementById('share').addEventListener('click', () => app.share());
+
+// Board dialog: examples, device saves, clear.
+const dialog = document.getElementById('board-dialog');
+const examplesBox = document.getElementById('examples');
+for (const ex of EXAMPLES) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = ex.name;
+  b.addEventListener('click', () => {
+    if (app.editedSinceLoad && grid.cells.size && !confirm('Replace this board? Save it first to keep it.')) return;
+    app.loadExample(ex.id);
+    dialog.close();
+  });
+  examplesBox.append(b);
+}
+const savesList = document.getElementById('saves');
+function renderSaves() {
+  savesList.replaceChildren();
+  const saves = storage.listSaves();
+  if (!saves.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'No saved boards yet.';
+    savesList.append(li);
+  }
+  for (const s of saves) {
+    const li = document.createElement('li');
+    const name = Object.assign(document.createElement('span'), { className: 's-name', textContent: s.name });
+    const date = Object.assign(document.createElement('span'), {
+      className: 's-date',
+      textContent: new Date(s.savedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+    });
+    const load = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Load' });
+    load.addEventListener('click', () => {
+      if (app.editedSinceLoad && grid.cells.size && !confirm('Replace this board? Save it first to keep it.')) return;
+      try {
+        app.loadData(s.data);
+        storage.autosave(app.boardData());
+        dialog.close();
+      } catch {
+        toast('That save could not be read.');
+      }
+    });
+    const del = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Delete', className: 'danger' });
+    del.setAttribute('aria-label', `Delete ${s.name}`);
+    del.addEventListener('click', () => {
+      if (!confirm(`Delete “${s.name}”?`)) return;
+      storage.remove(s.name);
+      renderSaves();
+    });
+    li.append(name, date, load, del);
+    savesList.append(li);
+  }
+}
+const saveName = document.getElementById('save-name');
+function saveCurrent() {
+  const name = saveName.value.trim() || app.meta.title || 'Untitled board';
+  if (storage.save(name, app.boardData())) {
+    saveName.value = '';
+    app.editedSinceLoad = false;
+    renderSaves();
+    toast(`Saved “${name}”.`);
+  } else {
+    toast('Saving failed: this browser is blocking storage.');
+  }
+}
+document.getElementById('save-btn').addEventListener('click', saveCurrent);
+saveName.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    saveCurrent();
+  }
+});
+document.getElementById('board-btn').addEventListener('click', () => {
+  renderSaves();
+  dialog.showModal();
+});
 document.getElementById('clear').addEventListener('click', () => {
   if (grid.cells.size && !confirm('Clear the whole board?')) return;
   grid.clear();
+  app.meta = {};
+  readout.build(app.meta);
   app.select(null);
   engine.settle(performance.now());
+  app.markDirty();
+  dialog.close();
 });
+
+// Toast messages (optionally with a selectable link).
+const toastEl = document.getElementById('toast');
+let toastTimer;
+function toast(msg, link) {
+  toastEl.replaceChildren(document.createTextNode(msg));
+  if (link) {
+    const input = Object.assign(document.createElement('input'), { type: 'text', value: link, readOnly: true });
+    toastEl.append(input);
+    setTimeout(() => input.select(), 0);
+  }
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (toastEl.hidden = true), link ? 12000 : 2600);
+}
+
+// Readout card: shows rows of switches/lamps as binary + decimal.
+const readout = {
+  el: document.getElementById('readout'),
+  rows: [],
+  last: '',
+  build(meta) {
+    this.el.replaceChildren();
+    this.rows = [];
+    this.last = '';
+    const list = (meta && meta.readouts) || [];
+    this.el.hidden = !list.length;
+    for (const r of list) {
+      const cls = r.result ? 'result' : '';
+      const label = Object.assign(document.createElement('span'), { className: `r-label ${cls}`, textContent: r.label });
+      const bits = Object.assign(document.createElement('span'), { className: `r-bits ${cls}` });
+      const dec = Object.assign(document.createElement('span'), { className: `r-dec ${cls}` });
+      this.el.append(label, bits, dec);
+      this.rows.push({ r, bits, dec });
+    }
+  },
+  update() {
+    if (!this.rows.length) return;
+    const states = this.rows.map(({ r }) =>
+      r.cells.map(([x, y]) => {
+        const c = grid.get(x, y);
+        if (!c) return '?';
+        return (c.type === 'switch' ? c.on : engine.isLit(x, y)) ? '1' : '0';
+      }).join(''),
+    );
+    const sig = states.join('|');
+    if (sig === this.last) return;
+    this.last = sig;
+    this.rows.forEach(({ bits, dec }, i) => {
+      bits.replaceChildren(
+        ...[...states[i]].map((b) => Object.assign(document.createElement('span'), { className: b === '1' ? 'on' : 'off', textContent: b })),
+      );
+      dec.textContent = states[i].includes('?') ? '?' : `= ${parseInt(states[i], 2)}`;
+    });
+  },
+};
 
 const KEYS = {
   h: 'hand', t: 'trace', w: 'trace', b: 'bridge', s: 'source', g: 'switch', l: 'lamp',
-  n: 'not', a: 'and', o: 'or', x: 'xor', d: 'delay', c: 'clock', e: 'erase',
+  n: 'not', a: 'and', o: 'or', x: 'xor', d: 'delay', c: 'clock', k: 'label', e: 'erase',
 };
 window.addEventListener('keydown', (e) => {
-  if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target instanceof HTMLInputElement || dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === ' ') {
     e.preventDefault();
@@ -237,6 +407,7 @@ window.addEventListener('keydown', (e) => {
       grid.remove(...app.selected);
       app.select(null);
       engine.settle(performance.now());
+      app.markDirty();
     }
   } else if (KEYS[k]) {
     app.setTool(KEYS[k]);
@@ -263,12 +434,46 @@ function frame() {
   const windowMs = app.playing ? Math.min(600, interval * 0.8) : 420;
   view.render(now, windowMs);
   tickReadout.textContent = String(engine.tickCount);
+  readout.update();
   requestAnimationFrame(frame);
 }
 
+// Start-up: a shared link wins, then the last autosave, then the gallery.
+async function boot() {
+  const m = location.hash.match(/^#b=([A-Za-z0-9_-]+)$/);
+  if (m) {
+    try {
+      app.loadData(await unpackBoard(m[1]));
+      app.editedSinceLoad = true; // keep it safe from an accidental example load
+      storage.autosave(app.boardData());
+      toast('Loaded a shared board.');
+    } catch {
+      toast('That share link could not be read.');
+      app.loadExample('gallery');
+    }
+    // Drop the hash so later edits (autosaved) survive a reload.
+    history.replaceState(null, '', location.pathname + location.search);
+    return;
+  }
+  const saved = storage.loadAutosave();
+  if (saved) {
+    try {
+      app.loadData(saved);
+      return;
+    } catch {
+      /* fall through to the gallery */
+    }
+  }
+  app.loadExample('gallery');
+}
+
+window.addEventListener('hashchange', () => {
+  if (location.hash.startsWith('#b=')) boot();
+});
+
 app.setTool('hand');
 app.setPlaying(true);
-app.loadDemo();
+boot();
 requestAnimationFrame(frame);
 
 // Exposed for debugging and automated screenshots.

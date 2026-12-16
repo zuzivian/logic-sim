@@ -5,8 +5,8 @@ springs, toggles, gates, delays and clocks, and watch the signal run along the
 wires. It's a static site with no backend, no accounts and no third-party
 requests.
 
-![Gate gallery: AND, OR, XOR and NOT with toggles, a clock with a delayed copy, and a bridge crossing](docs/screenshot-gates.png)
-![Close-up: a selected clock with its period set to 4 in the inspector, a 3-tick delay, and both halves of a bridge live](docs/screenshot-clock.png)
+![The 4-bit adder mid-calculation: 15 + 1, with the carry halfway through its ripple and the readout showing the interim 01100](docs/screenshot-adder-mid.png)
+![The Board panel over the full adder: examples, save on this device, and the saved-boards list](docs/screenshot-board.png)
 
 ## Run it
 
@@ -38,8 +38,39 @@ There's no build step and no dependencies.
 | **NOT / AND / OR / XOR** | Gates. Each faces a direction and outputs from the front. |
 | **Delay** | Repeats its back input after *N* ticks (1–16). |
 | **Clock** | Drives all four sides. High for the first half of each period (2–64 ticks). |
+| **Label** | Text on the board. It connects to nothing. |
 
-Save/load and the adders come in slice 3.
+## Examples, saving and sharing
+
+- **Board → Examples** loads the Parts gallery, a Half adder, a Full adder or the
+  **4-bit adder**. Boards that are examples show a live readout card with each
+  row of switches or lamps in binary and decimal.
+- **Board → Save on this device** keeps named boards in `localStorage`. The
+  current board also autosaves after every change and comes back when you
+  reload.
+- **Share** copies a link with the whole board in the URL fragment
+  (`#b=…`): JSON, compressed with deflate-raw and base64url-encoded. The
+  4-bit adder fits in about 1.4k characters. The fragment never reaches a
+  server. On load the board is read, autosaved and the hash dropped, so later
+  edits survive a reload. Unknown or malformed cells are skipped, not fatal.
+
+### How the 4-bit adder works
+
+Each bit is one hand-routed full-adder block. A and B drop onto horizontal
+*rails* (A, B, carry-in), with a blank row between rails so they don't touch.
+Vertical *taps* carry each rail down to the gates and cross the other rails on
+bridges. Four gates, all facing south, sit in one row:
+
+- **sum = XOR(A, B, Cin)**. XOR is parity, so one three-input gate does it.
+- **carry = AND(A,B) | AND(A,Cin) | AND(B,Cin)**. The three AND outputs share one
+  net, and nets are wired-OR, so no OR gate is needed.
+
+Every gate is one tick, so the carry ripples one stage per tick. The result
+is final 5 ticks after the inputs change. At 2–4 ticks per second you can
+watch the lamps and readout pass through wrong interim values (15 + 1 reads
+01000 and 01100 before it lands on 10000). `test/adder.test.js` checks all 256
+input pairs after 5 ticks, and also checks that the carry ripples and that
+the result then holds steady.
 
 ### Why four gates, not one universal gate
 
@@ -62,7 +93,7 @@ four gates people think in. Each gate is one cell with one tick of delay.
 | Input | Action |
 | --- | --- |
 | `H` `T` `B` `S` `G` `L` | Hand · Trace · Bridge · Spring · Toggle · Lamp |
-| `N` `A` `O` `X` `D` `C` `E` | NOT · AND · OR · XOR · Delay · Clock · Erase |
+| `N` `A` `O` `X` `D` `C` `K` `E` | NOT · AND · OR · XOR · Delay · Clock · Label · Erase |
 | `R` | Rotate the selected part or the part under the cursor. Otherwise it sets the facing for the next part placed. |
 | `[` / `]` | Lower or raise the selected part's delay or period, or the default for the next part placed |
 | Hand: tap a part | Select it, so the inspector in the top bar can rotate it or change its number. `Esc` deselects and `Delete` removes it. |
@@ -144,14 +175,20 @@ src/main.js          app wiring, toolbar, main loop, demo board
 src/core/grid.js     sparse grid
 src/core/engine.js   nets + tick engine
 src/core/layout.js   ASCII → grid helper (tests + demo)
+src/core/examples.js gallery, half adder, full adder, 4-bit adder
+src/core/serialize.js board ⇄ data ⇄ share string
+src/ui/storage.js    guarded localStorage (autosave + named saves)
 src/ui/view.js       canvas renderer
 src/ui/input.js      pointer / wheel / touch
 test/engine.test.js  propagation, OR-ing, tick ordering, determinism
 test/gates.test.js   truth tables, facing, delay, clock, bridge, feedback loops
+test/adder.test.js   half/full adder tables, all 256 4-bit sums, ripple timing
+test/serialize.test.js codes, round trips, share strings, bad input
 ```
 
 ## Roadmap
 
 1. **Slice 1** (done): editor, spring/toggle/trace/lamp, tick engine, flow animation, play/pause/step.
-2. **Slice 2** (this one): NOT/AND/OR/XOR gates, a bridge crossing, a delay, a clock with a settable period, and the inspector.
-3. **Slice 3**: save/load, share link, half and full adders, and the 4-bit adder demo with a test over all 256 input pairs.
+2. **Slice 2** (done): NOT/AND/OR/XOR gates, a bridge crossing, a delay, a clock with a settable period, and the inspector.
+3. **Slice 3** (this one): save/load, autosave, share link, labels, half and full adders, and the 4-bit adder with a live readout and a test over all 256 input pairs.
+4. **Polish, if wanted**: undo/redo, and a gentle first-run tutorial.

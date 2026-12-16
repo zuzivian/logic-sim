@@ -24,6 +24,7 @@ export const PALETTE = {
   erase: '#ff6b7a',
   hover: 'rgba(255, 255, 255, 0.35)',
   select: '#9db4ff',
+  labelText: '#9aa1bb',
   text: '#e6e8f0',
 };
 
@@ -81,7 +82,7 @@ export class View {
   }
 
   zoomAt(sx, sy, factor) {
-    const z = Math.min(4, Math.max(0.25, this.zoom * factor));
+    const z = Math.min(4, Math.max(0.15, this.zoom * factor));
     const k = z / this.zoom;
     this.ox = sx - (sx - this.ox) * k;
     this.oy = sy - (sy - this.oy) * k;
@@ -97,7 +98,7 @@ export class View {
     }
     const cols = bounds.maxX - bounds.minX + 1 + pad * 2;
     const rows = bounds.maxY - bounds.minY + 1 + pad * 2;
-    this.zoom = Math.min(2.2, Math.max(0.25, Math.min(this.w / (cols * CELL), this.h / (rows * CELL))));
+    this.zoom = Math.min(2.2, Math.max(0.15, Math.min(this.w / (cols * CELL), this.h / (rows * CELL))));
     const cs = this.cs;
     this.ox = this.w / 2 - ((bounds.minX + bounds.maxX + 1) / 2) * cs;
     this.oy = this.h / 2 - ((bounds.minY + bounds.maxY + 1) / 2) * cs;
@@ -368,6 +369,21 @@ export class View {
       ctx.arc(cx, cy, cs * 0.22, 0, Math.PI * 2);
       ctx.fillStyle = mix(P.lampOff, P.lampOn, glow);
       ctx.fill();
+    } else if (c.type === 'label') {
+      if (cs >= 9) {
+        const size = Math.max(9, cs * 0.42);
+        ctx.font = `600 ${size}px ui-sans-serif, system-ui, sans-serif`;
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = P.labelText;
+        const text = c.text || (alpha < 1 ? 'Aa' : '');
+        if (c.align === 'center') {
+          ctx.textAlign = 'center';
+          ctx.fillText(text, cx, cy);
+        } else {
+          ctx.textAlign = 'left';
+          ctx.fillText(text, sx + cs * 0.12, cy);
+        }
+      }
     } else if (GATE_STYLE[c.type]) {
       this.drawPart(c, st, sx, sy, cs, now);
     }

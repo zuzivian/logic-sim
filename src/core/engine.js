@@ -26,6 +26,7 @@ export const opp = (d) => (d + 2) & 3;
 
 const ALL_OUT = Object.freeze(['out', 'out', 'out', 'out']);
 const ALL_IN = Object.freeze(['in', 'in', 'in', 'in']);
+const NO_PORTS = Object.freeze(['none', 'none', 'none', 'none']);
 
 // Ports for a part facing `dir`: output at the front, inputs on the listed
 // sides (relative: 'back', 'left', 'right'), nothing elsewhere.
@@ -65,6 +66,8 @@ export const TYPES = {
   source: { ports: () => ALL_OUT, output: () => 1 },
   switch: { ports: () => ALL_OUT, output: (c) => (c.on ? 1 : 0) },
   lamp: { ports: () => ALL_IN, reader: true },
+  // Text on the board. Not electrical: it connects to nothing.
+  label: { ports: () => NO_PORTS, inert: true },
   not: {
     ports: (c) => facing(c.dir, ['back']),
     directional: true,

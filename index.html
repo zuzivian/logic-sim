@@ -46,8 +46,14 @@
     </div>
 
     <div class="board-actions">
-      <button id="demo" title="Reload the demo board">Demo</button>
-      <button id="clear" title="Clear the board">Clear</button>
+      <button id="board-btn" title="Examples, saved boards, clear" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 9h17M9 9v11"/></svg>
+        <span class="label">Board</span>
+      </button>
+      <button id="share" title="Copy a link to this board">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>
+        <span class="label">Share</span>
+      </button>
     </div>
   </header>
 
@@ -104,6 +110,10 @@
         <span class="label">Clock</span><kbd>C</kbd>
       </button>
       <hr>
+      <button data-tool="label" title="Label: tap to write a note on the board (K)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M12 6v13M9 19h6"/></svg>
+        <span class="label">Label</span><kbd>K</kbd>
+      </button>
       <button data-tool="erase" title="Erase: drag to clear cells (E)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" class="rose"/></svg>
         <span class="label">Erase</span><kbd>E</kbd>
@@ -111,9 +121,36 @@
   </nav>
   <main id="stage">
     <canvas id="board" aria-label="Circuit board. Use the toolbar to pick a tool."></canvas>
+    <div id="readout" class="readout" hidden aria-live="polite"></div>
+    <div id="toast" class="toast" role="status" hidden></div>
     <p class="hint">Drag to draw · <kbd>R</kbd> rotate · Right-drag or Hand to pan · Wheel or pinch to zoom · <kbd>F</kbd> fit</p>
   </main>
   </div>
+
+  <dialog id="board-dialog" aria-labelledby="board-title">
+    <form method="dialog" class="dlg">
+      <header class="dlg-head">
+        <h2 id="board-title">Board</h2>
+        <button value="close" aria-label="Close">✕</button>
+      </header>
+      <section>
+        <h3>Examples</h3>
+        <div class="examples" id="examples"></div>
+      </section>
+      <section>
+        <h3>Save on this device</h3>
+        <div class="save-row">
+          <input id="save-name" type="text" maxlength="60" placeholder="Name this board" autocomplete="off">
+          <button id="save-btn" type="button" class="primary">Save</button>
+        </div>
+        <ul id="saves" class="saves"></ul>
+        <p class="note">Boards are kept in this browser only. Use Share to move one to another device.</p>
+      </section>
+      <section class="dlg-foot">
+        <button id="clear" type="button" class="danger">Clear board</button>
+      </section>
+    </form>
+  </dialog>
 
   <script type="module" src="src/main.js"></script>
 </body>
