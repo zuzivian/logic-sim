@@ -179,6 +179,8 @@ const wireKind = (cell) => (TYPES[cell.type].bus ? 'bus' : 'bit');
 const isInput = (role) => role === 'in' || role === 'bin';
 const isOutput = (role) => role === 'out' || role === 'bout';
 export const BUS_BITS = 8;
+// Per-part memory that snapshotState() carries.
+const STATE_FIELDS = ['out', 'q', 'prevClk', 'phase', 'buf'];
 
 // Node id for the side `d` of a wire cell. A bridge carries two independent
 // nets: east-west and north-south.
@@ -470,6 +472,38 @@ export class Engine {
     }
     for (const [st, out] of next) st.out = out;
     this.tickCount++;
+    this.settle(now);
+  }
+
+  // Live state of parts that remember things (flip-flops, latches, clocks,
+  // delays, gate outputs), so a shared or saved board resumes exactly.
+  snapshotState() {
+    const out = [];
+    for (const [k, st] of this.comps) {
+      const s = {};
+      for (const f of STATE_FIELDS) if (st[f] !== undefined && st[f] !== 0) s[f] = Array.isArray(st[f]) ? [...st[f]] : st[f];
+      if (Object.keys(s).length) out.push([...parseKey(k), s]);
+    }
+    return out;
+  }
+
+  restoreState(entries, now = 0) {
+    this.ensureBuilt(now);
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries) {
+      if (!Array.isArray(entry)) continue;
+      const [x, y, s] = entry;
+      const st = this.comps.get(key(x, y));
+      if (!st || !s || typeof s !== 'object') continue;
+      for (const f of STATE_FIELDS) {
+        const v = s[f];
+        if (f === 'buf') {
+          if (Array.isArray(v)) st.buf = v.slice(0, DELAY_MAX).map((b) => (b ? 1 : 0));
+        } else if (Number.isInteger(v) && v >= 0 && v < 1 << BUS_BITS) {
+          st[f] = v;
+        }
+      }
+    }
     this.settle(now);
   }
 

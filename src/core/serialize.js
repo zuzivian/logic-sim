@@ -74,7 +74,9 @@ export function decodeCell(code) {
   }
 }
 
-export function boardToData(grid, meta) {
+// `extra` may carry { state, sim }: live part state from
+// engine.snapshotState() and simulation settings ({ tps }).
+export function boardToData(grid, meta, extra = {}) {
   const cells = [];
   for (const [k, c] of grid.cells) {
     const [x, y] = parseKey(k);
@@ -83,6 +85,8 @@ export function boardToData(grid, meta) {
   cells.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
   const data = { v: 1, cells };
   if (meta && Object.keys(meta).length) data.meta = meta;
+  if (extra.state && extra.state.length) data.state = extra.state;
+  if (extra.sim) data.sim = extra.sim;
   return data;
 }
 
@@ -98,7 +102,14 @@ export function dataToBoard(data, grid = new Grid()) {
     const cell = decodeCell(code);
     if (cell && TYPES[cell.type]) grid.set(x, y, cell);
   }
-  return { grid, meta: sanitizeMeta(data.meta) };
+  const sim = {};
+  if (data.sim && Number.isFinite(data.sim.tps)) sim.tps = clampInt(data.sim.tps, 1, 20);
+  return {
+    grid,
+    meta: sanitizeMeta(data.meta),
+    state: Array.isArray(data.state) ? data.state.slice(0, MAX_CELLS) : [],
+    sim,
+  };
 }
 
 function sanitizeMeta(meta) {

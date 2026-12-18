@@ -93,6 +93,12 @@ const app = {
     this.commitHistory();
   },
 
+  // Throw away an unfinished stroke (it turned out to be a pinch).
+  cancelStroke() {
+    this.inStroke = false;
+    if (this.history.current) this.restore(this.history.current);
+  },
+
   commitHistory() {
     this.history.commit(this.boardData());
     this.refreshHistory();
@@ -132,18 +138,32 @@ const app = {
     this.editedSinceLoad = true;
     if (!this.inStroke) this.commitHistory();
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => storage.autosave(this.boardData()), 400);
+    this.saveTimer = setTimeout(() => storage.autosave(this.fullData()), 400);
   },
 
   boardData() {
     return boardToData(grid, this.meta);
   },
 
+  // Everything needed to reproduce the board exactly: parts, labels, live
+  // part state (counts, latches, clock phases) and the tick speed.
+  fullData() {
+    return boardToData(grid, this.meta, { state: engine.snapshotState(), sim: { tps: this.tps } });
+  },
+
+  setSpeed(tps) {
+    this.tps = tps;
+    speed.value = String(tps);
+    speedOut.textContent = `${tps}/s`;
+  },
+
   loadData(data, { fit = true } = {}) {
-    const { meta } = dataToBoard(data, grid);
+    const { meta, state, sim } = dataToBoard(data, grid);
     this.meta = meta;
     this.select(null);
     engine.build(-Infinity);
+    if (state.length) engine.restoreState(state, -Infinity);
+    if (sim.tps) this.setSpeed(sim.tps);
     this.editedSinceLoad = false;
     readout.build(meta);
     challengeCard.build(meta);
@@ -184,7 +204,7 @@ const app = {
   async share() {
     let url;
     try {
-      const packed = await packBoard(this.boardData());
+      const packed = await packBoard(this.fullData());
       url = `${location.origin}${location.pathname}#b=${packed}`;
       await navigator.clipboard.writeText(url);
       toast('Link copied. Anyone who opens it gets this board.');
@@ -428,7 +448,7 @@ function renderSaves() {
 const saveName = document.getElementById('save-name');
 function saveCurrent() {
   const name = saveName.value.trim() || app.meta.title || 'Untitled board';
-  if (storage.save(name, app.boardData())) {
+  if (storage.save(name, app.fullData())) {
     saveName.value = '';
     app.editedSinceLoad = false;
     renderSaves();
@@ -488,6 +508,8 @@ const challengeCard = {
     if (!ch) return;
     this.el.querySelector('.ch-name').textContent = `Level ${ch.number} of ${LEVELS.length} · ${ch.name}`;
     this.el.querySelector('#ch-next').hidden = true;
+    // Small screens start with the card folded so the board stays visible.
+    this.el.classList.toggle('collapsed', innerHeight < 600 || innerWidth < 420);
     this.el.querySelector('.ch-brief').textContent = ch.brief;
     this.el.querySelector('.ch-hint p').textContent = ch.hint;
     this.el.querySelector('.ch-hint').open = false;
@@ -505,6 +527,7 @@ const challengeCard = {
     this.el.querySelector('.ch-details').replaceChildren(
       ...rows.map((d) => Object.assign(document.createElement('li'), { className: d.ok ? '' : 'bad', textContent: d.text })),
     );
+    if (!r.pass) this.el.classList.remove('collapsed'); // show what failed
     if (r.pass) {
       markSolved(ch.id);
       app.emit('solved', ch.id);
@@ -517,6 +540,9 @@ const challengeCard = {
   },
 };
 document.getElementById('ch-check').addEventListener('click', () => challengeCard.check());
+document.querySelector('#challenge .ch-name').addEventListener('click', () => {
+  challengeCard.el.classList.toggle('collapsed');
+});
 document.getElementById('ch-next').addEventListener('click', () => {
   const cur = levelById(challengeCard.id);
   const next = cur && LEVELS[cur.number];
@@ -609,6 +635,10 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('resize', () => view.resize());
+// Keep running state (counts, latches) when the tab goes away.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') storage.autosave(app.fullData());
+});
 
 // Main loop: fixed-rate ticks, render every frame.
 const tickReadout = document.getElementById('ticks');
@@ -638,6 +668,7 @@ async function boot() {
   if (m) {
     try {
       app.loadData(await unpackBoard(m[1]));
+      app.history.reset(app.boardData());
       app.editedSinceLoad = true; // keep it safe from an accidental example load
       storage.autosave(app.boardData());
       toast('Loaded a shared board.');
