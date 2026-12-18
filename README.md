@@ -94,18 +94,37 @@ per clock period).
   themselves when you do the thing they ask, or you can skip any step or the
   whole tour. The **?** button replays it. A board opened from a share link
   doesn't start the tour.
-- **Challenges** (Board → Challenges) are graded by the engine. **Check** copies
-  your board, runs the test vectors from a fresh start, and lists what passed.
-  1. **NOT without NOT**: make Q = ¬A with any part except NOT. A board that
-     works but uses a NOT is rejected.
-  2. **2-bit adder**: the toggles and lamps are placed for you, and you build
-     the logic. All 16 sums are checked, with up to 24 ticks to settle.
-  3. **Blinker**: make a lamp go 1-on, 3-off forever. After a warm-up, the
-     engine looks for that pattern at any phase.
-  Solved challenges get a ✓, stored in this browser.
-  `test/challenges.test.js` proves each starter board fails, a reference
-  solution passes, and near-misses fail. Near-misses include a NOT gate in
-  challenge 1, a missing XOR in the adder, and a bare clock for the blinker.
+- **Campaign** (Board → Campaign): 15 levels in order, each graded by the
+  engine. **Check** copies your board and runs the level's script from a
+  fresh start, keeping state from step to step so memory levels can be graded.
+  It lists failures first. A solved level earns a ★, kept in this browser, and
+  offers the next level. Some levels forbid a part, so a working board that
+  uses it doesn't count.
+
+  | # | Level | Goal |
+  | --- | --- | --- |
+  | 1 | Light it up | Wire A to Q |
+  | 2 | Opposite day | Q = NOT A |
+  | 3 | Both | Q = A AND B |
+  | 4 | Either | Q = A OR B |
+  | 5 | One or the other | XOR, without the XOR gate |
+  | 6 | NOT without NOT | Q = NOT A, without the NOT gate |
+  | 7 | Half adder | Sum and Carry of two bits |
+  | 8 | Full adder | A + B + Cin |
+  | 9 | 2-bit adder | All 16 sums |
+  | 10 | Blinker | 1 tick on, 3 off, forever |
+  | 11 | Remember | An SR latch from gates (no latch or flip-flop part) |
+  | 12 | On the edge | Q takes D on the clock's rising edge |
+  | 13 | Four at once | A 4-bit register on a Load line |
+  | 14 | Show a number | Toggles → bus → display, all 16 values |
+  | 15 | Count to F | A 4-bit counter driving the display |
+
+  `test/campaign.test.js` builds a reference solution for every level, then
+  checks three things: each starter fails, each solution passes, and
+  near-misses fail. The near-misses are a forbidden part, the wrong gate, a
+  wire with no memory, and a display that only flickers. Level 15 only counts
+  digits that hold for two ticks or more, so a ripple counter's one-tick
+  carry flicker is allowed.
 
 ### How the 4-bit adder works
 
@@ -235,7 +254,8 @@ src/core/layout.js   ASCII → grid helper (tests + demo)
 src/core/examples.js gallery, half adder, full adder, 4-bit adder
 src/core/serialize.js board ⇄ data ⇄ share string
 src/core/history.js  undo/redo over board snapshots
-src/core/challenges.js starter boards + engine graders
+src/core/challenges.js grading helpers + three classic puzzles
+src/core/campaign.js 15 levels: starters, briefs, hints, graders
 src/ui/storage.js    guarded localStorage (autosave + named saves)
 src/ui/tour.js       first-run tour
 src/ui/view.js       canvas renderer
@@ -248,6 +268,7 @@ test/sequential.test.js latch, flip-flop edges, register, counter
 test/bus.test.js     bus values, join/split timing, kinds never mix, counter on a display
 test/history.test.js undo/redo, branch drop, toggle-only edits, cap
 test/challenges.test.js starters fail, references pass, near-misses fail
+test/campaign.test.js every level: starter fails, reference solution passes
 ```
 
 ## Roadmap
