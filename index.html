@@ -217,8 +217,54 @@
         <ul id="saves" class="saves"></ul>
         <p class="note">Boards are kept in this browser only. Use Share to move one to another device.</p>
       </section>
+      <section>
+        <h3>Make a level</h3>
+        <button id="make-level" type="button" class="wide">Make a level from this board…</button>
+        <p class="note">Build a working solution with toggles and lamps, then turn it into a level anyone can play from a link.</p>
+      </section>
       <section class="dlg-foot">
         <button id="clear" type="button" class="danger">Clear board</button>
+      </section>
+    </form>
+  </dialog>
+
+  <dialog id="maker" aria-labelledby="mk-title" class="maker">
+    <form method="dialog" class="dlg">
+      <header class="dlg-head">
+        <h2 id="mk-title">Make a level</h2>
+        <button value="close" aria-label="Close">✕</button>
+      </header>
+      <section class="mk-grid">
+        <label>Name <input id="mk-name" type="text" maxlength="60" placeholder="My level"></label>
+        <label>Brief <input id="mk-brief" type="text" maxlength="300" placeholder="What should the player build?"></label>
+        <label>Hint <input id="mk-hint" type="text" maxlength="300" placeholder="Optional nudge"></label>
+      </section>
+      <section>
+        <h3>Inputs and outputs</h3>
+        <div class="mk-cols"><div id="mk-inputs"></div><div id="mk-outputs"></div></div>
+      </section>
+      <section>
+        <h3>Goal</h3>
+        <div class="mk-modes">
+          <label><input type="radio" name="mk-mode" id="mk-mode-table" checked> Truth table</label>
+          <label><input type="radio" name="mk-mode" id="mk-mode-steps"> Sequence (for memory)</label>
+        </div>
+        <div class="mk-goal-wrap"><table id="mk-goal" class="mk-goal"></table></div>
+        <div class="mk-row">
+          <button id="mk-record" type="button" class="primary">Fill from my board</button>
+          <button id="mk-add-step" type="button" hidden>Add step</button>
+        </div>
+      </section>
+      <section>
+        <h3>Not allowed</h3>
+        <div id="mk-forbid" class="mk-forbid"></div>
+        <label class="mk-keep"><input id="mk-keep" type="checkbox"> Keep my logic in the starter (normally only toggles, lamps, displays and labels are kept)</label>
+      </section>
+      <section class="dlg-foot mk-row">
+        <button id="mk-check" type="button">Check my board</button>
+        <button id="mk-play" type="button">Play it</button>
+        <button id="mk-link" type="button" class="primary">Copy level link</button>
+        <p id="mk-status" class="note" aria-live="polite"></p>
       </section>
     </form>
   </dialog>

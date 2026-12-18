@@ -117,6 +117,8 @@ function sanitizeMeta(meta) {
   const out = {};
   if (typeof meta.title === 'string') out.title = meta.title.slice(0, 100);
   if (typeof meta.challenge === 'string') out.challenge = meta.challenge.slice(0, 40);
+  // A player-made level rides along; custom.js validates it before use.
+  if (meta.custom && typeof meta.custom === 'object' && JSON.stringify(meta.custom).length < 200000) out.custom = meta.custom;
   if (Array.isArray(meta.readouts)) {
     out.readouts = meta.readouts
       .filter((r) => r && Array.isArray(r.cells))

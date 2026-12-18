@@ -35,7 +35,7 @@ function ioBoard(inputs, outputs, title, extra = {}) {
 }
 
 // Keep only an example board's inputs, outputs and short labels.
-function stripToIO(grid, title) {
+export function stripToIO(grid, title) {
   const g = new Grid();
   for (const [k, c] of grid.cells) {
     const keep = c.type === 'switch' || c.type === 'lamp' || c.type === 'display' || (c.type === 'label' && c.text.length <= 6);
@@ -51,10 +51,16 @@ function stripToIO(grid, title) {
   return g;
 }
 
+export const PART_NAME = {
+  not: 'a NOT gate', and: 'an AND gate', or: 'an OR gate', xor: 'an XOR gate',
+  latch: 'the SR latch part', dff: 'the flip-flop part', delay: 'a delay', clock: 'a clock',
+  source: 'a spring', bridge: 'a bridge', bus: 'a bus', join: 'a join', split: 'a split',
+};
+
 function forbidden(grid, types) {
   const found = new Set();
   for (const c of grid.cells.values()) if (types.includes(c.type)) found.add(c.type);
-  return [...found].map((t) => `This level doesn't allow ${t === 'xor' ? 'an XOR gate' : t === 'not' ? 'a NOT gate' : t === 'latch' ? 'the SR latch part' : t === 'dff' ? 'the flip-flop part' : t}. Build it from other parts.`);
+  return [...found].map((t) => `This level doesn't allow ${PART_NAME[t] || t}. Build it from other parts.`);
 }
 
 // Run a script of steps on one engine, in order (state carries over, so
@@ -80,7 +86,7 @@ function runScript(grid, io, steps) {
 }
 
 // A level graded by a script. ioSpec: { name: [[x, y], type] }.
-function scripted({ io: ioSpec, steps, forbid = [] }) {
+export function scripted({ io: ioSpec, steps, forbid = [] }) {
   return (grid) => {
     const io = Object.fromEntries(Object.entries(ioSpec).map(([n, [at, type]]) => [n, { at, type }]));
     const missing = findIO(grid, Object.entries(ioSpec).map(([n, [at, type]]) => [`${n} (${TYPE_NAME[type]})`, at, type]));
