@@ -115,3 +115,17 @@ test('the counter check sees a real count on the reference board', () => {
   const r = levelById('counter-display').check(counterDisplay().grid);
   assert.match(r.details[0].text, /0 1 2 3 4 5 6 7 8 9 A B C D E F 0|1 2 3 4 5 6 7 8 9 A B C D E F 0 1/);
 });
+
+test('levels report a tick score: how long the outputs take to settle', () => {
+  const ticks = (id) => levelById(id).check(SOLUTIONS[id](levelById(id).build())).ticks;
+  assert.equal(ticks('wire'), 1, 'a bare wire is instant');
+  assert.equal(ticks('not'), 1, 'one gate, one tick');
+  assert.equal(ticks('half-adder'), 1);
+  assert.equal(ticks('xor-build'), 3, 'NOT(AND) feeding AND: three gates deep');
+  assert.ok(ticks('adder-2') >= 2, 'the carry ripples');
+  assert.equal(levelById('blinker').check(SOLUTIONS.blinker(levelById('blinker').build())).ticks, undefined, 'pattern levels have no tick score');
+});
+
+test('every campaign level has a "what you learned" line', () => {
+  for (const l of LEVELS) assert.ok(typeof l.learned === 'string' && l.learned.length > 20, l.id);
+});

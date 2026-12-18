@@ -28,6 +28,18 @@ export function findIO(grid, io) {
   return problems;
 }
 
+// Tick up to `ticks` times, checking after each tick. Returns whether the
+// outputs are right at the end and how many ticks they took to settle
+// there for good (the tick score).
+export function watch(e, ticks, matches) {
+  let lastBad = 0;
+  for (let t = 1; t <= ticks; t++) {
+    e.tick(0);
+    if (!matches()) lastBad = t;
+  }
+  return { ok: lastBad < ticks, latency: lastBad + 1 };
+}
+
 // Run each input vector from a fresh engine state and compare outputs.
 function runVectors(grid, inputs, outputs, vectors, settle) {
   const g = cloneGrid(grid);
@@ -39,10 +51,10 @@ function runVectors(grid, inputs, outputs, vectors, settle) {
       g.get(x, y).on = !!set[i];
     });
     e.settle(0);
-    for (let t = 0; t < settle; t++) e.tick(0);
-    const got = outputs.map(([x, y]) => (e.isLit(x, y) ? 1 : 0));
-    const ok = got.every((v, i) => v === expect[i]);
-    details.push({ ok, text: `${text} → got ${got.join('')}, want ${expect.join('')}` });
+    const read = () => outputs.map(([x, y]) => (e.isLit(x, y) ? 1 : 0));
+    const { ok, latency } = watch(e, settle, () => read().every((v, i) => v === expect[i]));
+    const got = read();
+    details.push({ ok, latency, text: `${text} → got ${got.join('')}, want ${expect.join('')}` });
   }
   return details;
 }
@@ -51,8 +63,10 @@ export function result(details, problems = []) {
   const all = [...problems.map((text) => ({ ok: false, text })), ...details];
   const passed = all.filter((d) => d.ok).length;
   const pass = all.length > 0 && passed === all.length;
+  const lat = all.filter((d) => d.latency !== undefined).map((d) => d.latency);
   return {
     pass,
+    ticks: lat.length ? Math.max(...lat) : undefined, // ticks to settle, worst case
     summary: pass ? `Solved! All ${all.length} checks pass.` : `${passed} of ${all.length} checks pass.`,
     details: all,
   };

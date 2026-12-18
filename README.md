@@ -104,9 +104,11 @@ per clock period).
   truth table with 2 or 3 inputs and one output. It is generated on the
   device, so everyone on the same date gets the same puzzle and nothing is
   fetched. It is never trivial: not constant, not a plain wire and not a
-  single NOT. Build a circuit that matches every row. Your score is the
-  number of logic parts used (wiring, toggles, lamps and labels are free),
-  and lower is better. Your best score per day and your streak of
+  single NOT. Build a circuit that matches every row in **par gates or fewer**.
+  Par is the smallest formula using 2-input AND/OR/XOR plus NOT, worked out
+  on the device. Three-input gates and shared wires can beat it. Your score
+  is the number of logic parts used (wiring, toggles, lamps and labels are
+  free), and lower is better. Your best score per day and your streak of
   consecutive days are kept in this browser. Daily boards keep their card
   when shared, so a friend can open your solution and press Check.
   `test/daily.test.js` covers determinism, a year of non-trivial puzzles,
@@ -135,6 +137,11 @@ per clock period).
   | 13 | Four at once | A 4-bit register on a Load line |
   | 14 | Show a number | Toggles → bus → display, all 16 values |
   | 15 | Count to F | A 4-bit counter driving the display |
+
+  **Scores**: a solved level shows how many gates you used (wiring, toggles,
+  lamps and labels are free) and how many ticks its outputs take to settle
+  in the worst case. The best of each is saved per level. Each campaign level
+  then shows a one-line *what you learned*.
 
   `test/campaign.test.js` builds a reference solution for every level, then
   checks three things: each starter fails, each solution passes, and

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tableFor, dailyPuzzle, streak, localDate, logicCount, DAILY_OUT } from '../src/core/daily.js';
+import { tableFor, dailyPuzzle, streak, localDate, logicCount, parFor, DAILY_OUT } from '../src/core/daily.js';
 import { levelById } from '../src/core/campaign.js';
 
 const T = { type: 'trace' };
@@ -47,7 +47,7 @@ test('the starter fails and a correct circuit passes, scored by part count', () 
   const r = and3.check(oneGate(and3.build(), 'and'));
   assert.equal(r.pass, true, r.details.map((d) => d.text).join('; '));
   assert.equal(r.parts, 1);
-  assert.match(r.summary, /1 part!/);
+  assert.match(r.summary, /1 gate \(par 2\)\. Under par!/);
   const xor3 = dailyPuzzle('2027-01-02', { n: 3, table: [0, 1, 1, 0, 1, 0, 0, 1] });
   assert.equal(xor3.check(oneGate(xor3.build(), 'xor')).pass, true);
   assert.equal(xor3.check(oneGate(xor3.build(), 'or')).pass, false, 'wrong gate fails');
@@ -71,4 +71,30 @@ test('streak counts consecutive solved days ending today or yesterday', () => {
   assert.equal(streak(s, '2026-12-19'), 3, 'today still open');
   assert.equal(streak(s, '2026-12-20'), 0, 'missed a day');
   assert.equal(streak({ '2026-12-31': 1, '2027-01-01': 1 }, '2027-01-01'), 2, 'across a year end');
+});
+
+test('par is the smallest 2-input formula; real puzzles have a sensible par', () => {
+  assert.equal(parFor(2, [0, 0, 0, 1]), 1); // AND
+  assert.equal(parFor(2, [0, 1, 1, 0]), 1); // XOR
+  assert.equal(parFor(2, [1, 1, 1, 0]), 2); // NAND = NOT(AND)
+  assert.equal(parFor(3, [0, 0, 0, 0, 0, 0, 0, 1]), 2); // AND of three = two ANDs
+  assert.equal(parFor(3, [0, 1, 1, 0, 1, 0, 0, 1]), 2); // XOR of three
+  for (let d = 0; d < 60; d++) {
+    const date = localDate(new Date(2027, 0, 1 + d));
+    const { par } = dailyPuzzle(date);
+    assert.ok(par >= 1 && par <= 12, `${date} par ${par}`);
+  }
+});
+
+test('a right table over par does not pass', () => {
+  const p = dailyPuzzle('2027-01-03', { n: 2, table: [0, 0, 0, 1] }); // AND, par 1
+  const and2 = (g) =>
+    fill(g, [...row(1, 5, 4), ...row(1, 6, 0), ...col(6, 1, 3), [6, 4, { type: 'and', dir: 0 }], ...row(7, DAILY_OUT[0] - 1, 4)]);
+  assert.equal(p.check(and2(p.build())).pass, true);
+  const extra = and2(p.build());
+  extra.set(20, 20, { type: 'not', dir: 0 });
+  extra.set(22, 20, { type: 'not', dir: 0 });
+  const r = p.check(extra);
+  assert.equal(r.pass, false);
+  assert.ok(r.details.some((d) => /par 1/.test(d.text) && !d.ok));
 });
