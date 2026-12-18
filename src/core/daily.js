@@ -56,12 +56,50 @@ const pretty = (date) => {
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 };
 
+// Par: the smallest formula for the table using 2-input AND / OR / XOR and
+// NOT (no wire sharing), found by relaxing costs over all 2^(2^n) functions.
+// Three-input gates or shared wires can beat it, which is the fun part.
+export function parFor(n, table) {
+  const size = 1 << n;
+  const full = (1 << size) - 1;
+  const cost = new Array(1 << size).fill(Infinity);
+  for (let i = 0; i < n; i++) {
+    let f = 0;
+    for (let r = 0; r < size; r++) if ((r >> (n - 1 - i)) & 1) f |= 1 << r;
+    cost[f] = 0;
+  }
+  for (let changed = true; changed; ) {
+    changed = false;
+    const known = [];
+    for (let f = 0; f <= full; f++) if (cost[f] < Infinity) known.push(f);
+    const relax = (f, c) => {
+      if (c < cost[f]) {
+        cost[f] = c;
+        changed = true;
+      }
+    };
+    for (const a of known) {
+      relax(~a & full, cost[a] + 1);
+      for (const b of known) {
+        const c = cost[a] + cost[b] + 1;
+        relax(a & b, c);
+        relax(a | b, c);
+        relax(a ^ b, c);
+      }
+    }
+  }
+  let target = 0;
+  table.forEach((v, r) => v && (target |= 1 << r));
+  return cost[target];
+}
+
 export const logicCount = (grid) => [...grid.cells.values()].filter((c) => LOGIC.has(c.type)).length;
 
 // A level-shaped object (same interface as campaign levels) for a date, or
 // for an explicit table (used by tests).
 export function dailyPuzzle(date = localDate(), override) {
   const { n, table } = override || tableFor(date);
+  const par = parFor(n, table);
   const inputs = NAMES.slice(0, n);
   const io = inputs.map((name, i) => [name, INPUT_AT[i], 'switch']);
   return {
@@ -70,10 +108,11 @@ export function dailyPuzzle(date = localDate(), override) {
     date,
     number: null,
     name: `Puzzle of the day · ${pretty(date)}`,
-    brief: `Make Q match this table for every combination of ${inputs.join(', ')}. Fewer parts score better.`,
+    brief: `Make Q match this table for every combination of ${inputs.join(', ')}, in ${par} gate${par === 1 ? '' : 's'} or fewer.`,
     hint: 'Pick the rows where Q is on. Each is an AND of the inputs (or their NOTs); OR those together. Then look for a shortcut: XOR often hides in there.',
     inputs,
     table,
+    par,
     build() {
       const g = new Grid();
       inputs.forEach((name, i) => {
@@ -100,9 +139,14 @@ export function dailyPuzzle(date = localDate(), override) {
         const label = inputs.map((nm, i) => `${nm}=${bits[i]}`).join(' ');
         return { ok: got === want, text: `${label}: got Q=${got}${got === want ? '' : `, want ${want}`}` };
       });
+      const parts = logicCount(grid);
+      details.push({
+        ok: parts <= par,
+        text: `${parts} gate${parts === 1 ? '' : 's'} used (par ${par})${parts <= par ? '' : ': table is right, now trim it down'}`,
+      });
       const r = result(details);
-      r.parts = logicCount(grid);
-      if (r.pass) r.summary = `Solved with ${r.parts} part${r.parts === 1 ? '' : 's'}!`;
+      r.parts = parts;
+      if (r.pass) r.summary = `Solved in ${parts} gate${parts === 1 ? '' : 's'} (par ${par})${parts < par ? '. Under par!' : '!'}`;
       return r;
     },
   };
