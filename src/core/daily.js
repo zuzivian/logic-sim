@@ -2,7 +2,7 @@
 // Everything is generated on the device: no server, nothing to fetch.
 import { Grid } from './grid.js';
 import { Engine } from './engine.js';
-import { cloneGrid, findIO, result } from './challenges.js';
+import { cloneGrid, findIO, result, watch } from './challenges.js';
 
 const NAMES = ['A', 'B', 'C'];
 const INPUT_AT = [[0, 0], [0, 4], [0, 8]];
@@ -134,10 +134,10 @@ export function dailyPuzzle(date = localDate(), override) {
         const bits = inputs.map((_, i) => (r >> (n - 1 - i)) & 1);
         bits.forEach((b, i) => (g.get(...INPUT_AT[i]).on = !!b));
         e.settle(0);
-        for (let t = 0; t < 16; t++) e.tick(0);
+        const { latency } = watch(e, 16, () => (e.isLit(...DAILY_OUT) ? 1 : 0) === want);
         const got = e.isLit(...DAILY_OUT) ? 1 : 0;
         const label = inputs.map((nm, i) => `${nm}=${bits[i]}`).join(' ');
-        return { ok: got === want, text: `${label}: got Q=${got}${got === want ? '' : `, want ${want}`}` };
+        return { ok: got === want, latency, text: `${label}: got Q=${got}${got === want ? '' : `, want ${want}`}` };
       });
       const parts = logicCount(grid);
       details.push({

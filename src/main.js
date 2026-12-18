@@ -7,7 +7,7 @@ import { Input } from './ui/input.js';
 import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
 import { LEVELS, levelById } from './core/campaign.js';
-import { localDate, streak } from './core/daily.js';
+import { localDate, streak, logicCount } from './core/daily.js';
 import { adderN } from './core/examples.js';
 import { Tour } from './ui/tour.js';
 
@@ -401,7 +401,8 @@ function renderChallenges() {
     const num = Object.assign(document.createElement('span'), { className: 'num', textContent: String(ch.number) });
     const name = Object.assign(document.createElement('span'), { className: 'lname', textContent: ch.name });
     b.append(num, name, star);
-    b.title = ch.brief;
+    const bs = bestScores()[ch.id];
+    b.title = bs ? `${ch.brief}\nBest: ${bs.parts} gates${bs.ticks ? `, ${bs.ticks} ticks` : ''}` : ch.brief;
     b.setAttribute('aria-label', `Level ${ch.number}: ${ch.name}${solved.has(ch.id) ? ', solved' : ''}`);
     if (solved.has(ch.id)) b.classList.add('solved');
     if (ch === next) b.classList.add('next');
@@ -515,6 +516,7 @@ const challengeCard = {
     if (!ch) return;
     this.el.querySelector('.ch-name').textContent = ch.daily ? ch.name : `Level ${ch.number} of ${LEVELS.length} · ${ch.name}`;
     this.renderTable(ch);
+    this.el.querySelector('.ch-learned').hidden = true;
     this.el.querySelector('#ch-next').hidden = true;
     // Small screens start with the card folded so the board stays visible.
     this.el.classList.toggle('collapsed', innerHeight < 600 || innerWidth < 420);
@@ -535,20 +537,34 @@ const challengeCard = {
     this.el.querySelector('.ch-details').replaceChildren(
       ...rows.map((d) => Object.assign(document.createElement('li'), { className: d.ok ? '' : 'bad', textContent: d.text })),
     );
-    if (!r.pass) this.el.classList.remove('collapsed'); // show what failed
+    this.el.classList.remove('collapsed'); // show what failed, or what you learned
+    const parts = logicCount(grid);
+    const score = `${parts} gate${parts === 1 ? '' : 's'}${r.ticks ? ` · settles in ${r.ticks} tick${r.ticks === 1 ? '' : 's'}` : ''}`;
     if (r.pass && ch.daily) {
       const solved = dailySolved();
       solved[ch.date] = Math.min(solved[ch.date] ?? Infinity, r.parts);
       saveDaily(solved);
       app.emit('solved', ch.id);
       this.el.querySelector('.ch-summary').textContent =
-        `★ ${r.summary} Best: ${solved[ch.date]}. Streak: ${streak(solved)} day${streak(solved) === 1 ? '' : 's'}.`;
+        `★ ${r.summary}${r.ticks ? ` Settles in ${r.ticks} tick${r.ticks === 1 ? '' : 's'}.` : ''} Best today: ${solved[ch.date]}. Streak: ${streak(solved)} day${streak(solved) === 1 ? '' : 's'}.`;
       return;
     }
     if (r.pass) {
       markSolved(ch.id);
       app.emit('solved', ch.id);
-      this.el.querySelector('.ch-summary').textContent = `★ ${r.summary}`;
+      const best = bestScores();
+      const prev = best[ch.id] || {};
+      best[ch.id] = {
+        parts: Math.min(prev.parts ?? Infinity, parts),
+        ...(r.ticks || prev.ticks ? { ticks: Math.min(prev.ticks ?? Infinity, r.ticks ?? Infinity) } : {}),
+      };
+      saveBest(best);
+      const b = best[ch.id];
+      this.el.querySelector('.ch-summary').textContent =
+        `★ Solved: ${score}. Best: ${b.parts} gate${b.parts === 1 ? '' : 's'}${b.ticks ? `, ${b.ticks} tick${b.ticks === 1 ? '' : 's'}` : ''}.`;
+      const learned = this.el.querySelector('.ch-learned');
+      learned.hidden = !ch.learned;
+      learned.textContent = ch.learned ? `What you learned: ${ch.learned}` : '';
       const next = LEVELS[ch.number];
       const btn = this.el.querySelector('#ch-next');
       btn.hidden = !next;
@@ -574,6 +590,24 @@ challengeCard.renderTable = function (ch) {
     box.append(row);
   });
 };
+
+// Best score per campaign level: fewest gates and fewest ticks to settle.
+const BEST_KEY = 'sparkloom.best.v1';
+function bestScores() {
+  try {
+    const v = JSON.parse(localStorage.getItem(BEST_KEY) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+function saveBest(v) {
+  try {
+    localStorage.setItem(BEST_KEY, JSON.stringify(v));
+  } catch {
+    /* storage blocked */
+  }
+}
 
 // Puzzle of the day: best part count per date, kept in this browser.
 const DAILY_KEY = 'sparkloom.daily.v1';

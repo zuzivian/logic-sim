@@ -449,3 +449,5 @@ button:disabled:hover { background: transparent; }
 .ch-table th { color: var(--text); border-bottom: 1px solid var(--line); }
 .ch-table th:last-child, .ch-table td:last-child { border-left: 1px solid var(--line); color: var(--text); }
 .ch-table tr.on td:last-child { color: var(--amber); font-weight: 700; }
+
+.ch-learned { margin: 8px 0 0 !important; padding: 8px 10px; border-left: 3px solid var(--mint); background: rgba(111, 240, 192, 0.07); border-radius: 0 6px 6px 0; font-size: 13px; }

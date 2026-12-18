@@ -6,7 +6,7 @@
 // check(grid) -> { pass, summary, details: [{ ok, text }] }
 import { Grid } from './grid.js';
 import { Engine } from './engine.js';
-import { CHALLENGES, cloneGrid, findIO, result } from './challenges.js';
+import { CHALLENGES, cloneGrid, findIO, result, watch } from './challenges.js';
 import { dailyPuzzle } from './daily.js';
 import { halfAdder, fullAdder, register4, busDisplay, counterDisplay } from './examples.js';
 
@@ -68,13 +68,14 @@ function runScript(grid, io, steps) {
   return steps.map(({ set = {}, ticks = 12, expect = {}, text }) => {
     for (const [name, v] of Object.entries(set)) g.get(...io[name].at).on = !!v;
     e.settle(0);
-    for (let t = 0; t < ticks; t++) e.tick(0);
     const names = Object.keys(expect);
-    const got = names.map((n) => read(io[n]));
     const want = names.map((n) => expect[n]);
-    const ok = got.every((v, i) => v === want[i]);
+    const { ok, latency } = watch(e, ticks, () => names.every((n, i) => read(io[n]) === want[i]));
+    const got = names.map((n) => read(io[n]));
     const show = (vals) => names.map((n, i) => `${n}=${vals[i]}`).join(' ');
-    return { ok, text: `${text}: got ${show(got)}${ok ? '' : `, want ${show(want)}`}` };
+    const d = { ok, text: `${text}: got ${show(got)}${ok ? '' : `, want ${show(want)}`}` };
+    if (names.length) d.latency = latency;
+    return d;
   });
 }
 
@@ -113,6 +114,7 @@ const cdisp = counterDisplay();
 export const LEVELS = [
   {
     id: 'wire',
+    learned: 'A trace is just a wire: everything it touches shares one signal, instantly.',
     name: 'Light it up',
     brief: 'Make the lamp Q follow the toggle A.',
     hint: 'Pick Trace (T) and drag a line from A to Q. Traces join their neighbours, but never diagonally.',
@@ -121,6 +123,7 @@ export const LEVELS = [
   },
   {
     id: 'not',
+    learned: 'NOT flips a signal. Every gate takes one tick to answer.',
     name: 'Opposite day',
     brief: 'Light Q when A is off, and only then.',
     hint: 'A NOT gate (N) outputs the opposite of its back input. Its front is the side the nub points to.',
@@ -129,6 +132,7 @@ export const LEVELS = [
   },
   {
     id: 'and',
+    learned: 'AND is on only when all its inputs are: think "series switches".',
     name: 'Both',
     brief: 'Light Q only when A and B are both on.',
     hint: 'An AND gate (A) combines every wired input on its back and sides. Bring B round to one side.',
@@ -140,6 +144,7 @@ export const LEVELS = [
   },
   {
     id: 'or',
+    learned: 'OR is on when any input is, and touching traces already behave like an OR.',
     name: 'Either',
     brief: 'Light Q when A or B (or both) is on.',
     hint: 'OR (O) works like AND, but needs only one input on. Watch out: two traces that touch become one wire.',
@@ -151,6 +156,7 @@ export const LEVELS = [
   },
   {
     id: 'xor-build',
+    learned: 'Any logic can be built from AND, OR and NOT. XOR is "or, but not both".',
     name: 'One or the other',
     brief: 'Light Q when exactly one of A and B is on. No XOR gate allowed.',
     hint: 'XOR = (A or B) and not (A and B). A bridge (B) lets one trace cross another.',
@@ -161,9 +167,10 @@ export const LEVELS = [
       forbid: ['xor'],
     }),
   },
-  { ...pick('not-without-not'), id: 'not-without-not' },
+  { ...pick('not-without-not'), id: 'not-without-not', learned: 'XOR with a constant 1 is a NOT: gates can stand in for each other.' },
   {
     id: 'half-adder',
+    learned: 'Binary addition is just XOR (the sum) and AND (the carry).',
     name: 'Half adder',
     brief: 'Add two bits: Sum is the low bit of A + B, Carry is the high bit.',
     hint: 'Sum is on when exactly one input is on (XOR). Carry is on when both are (AND).',
@@ -175,6 +182,7 @@ export const LEVELS = [
   },
   {
     id: 'full-adder',
+    learned: 'Chain a carry in, and one block adds a whole column. Parity is the sum.',
     name: 'Full adder',
     brief: 'Add three bits (A, B and a carry in) into Sum and Carry out.',
     hint: 'XOR is parity, so one three-input XOR gives Sum. Carry is on when any two inputs are on: three ANDs onto one wire.',
@@ -187,10 +195,11 @@ export const LEVELS = [
       steps: truthTable(['A', 'B', 'Cin'], ({ A, B, Cin }) => ({ Cout: (A + B + Cin) >> 1, Sum: (A + B + Cin) & 1 })),
     }),
   },
-  { ...pick('adder-2'), id: 'adder-2' },
-  { ...pick('blinker'), id: 'blinker' },
+  { ...pick('adder-2'), id: 'adder-2', learned: 'Ripple carry: each column waits for the one to its right, one tick per bit.' },
+  { ...pick('blinker'), id: 'blinker', learned: 'A clock plus a one-tick delay can pick out an edge: the moment something changes.' },
   {
     id: 'latch-build',
+    learned: 'Feed outputs back into inputs and a circuit can remember: that is memory.',
     name: 'Remember',
     brief: 'S turns Q on, R turns it off, and Q remembers when both are off. Build it from gates (no latch part). The check starts with R.',
     hint: 'Two NOR gates (OR then NOT) feeding each other: Q = not (R or Q̄), Q̄ = not (S or Q).',
@@ -211,6 +220,7 @@ export const LEVELS = [
   },
   {
     id: 'edge',
+    learned: 'A flip-flop listens only at the clock edge, so the whole circuit can move in step.',
     name: 'On the edge',
     brief: 'Q takes the value of D only at the moment Clock turns on.',
     hint: 'That is exactly a D flip-flop (P): D at its back, clock on its left, Q out the front.',
@@ -228,6 +238,7 @@ export const LEVELS = [
   },
   {
     id: 'register',
+    learned: 'Put flip-flops side by side on one clock and you can store a number.',
     name: 'Four at once',
     brief: 'When Load turns on, the Stored lamps copy the four D toggles, and keep them until the next Load.',
     hint: 'Four D flip-flops whose clocks all hang off the Load line.',
@@ -252,6 +263,7 @@ export const LEVELS = [
   },
   {
     id: 'show-number',
+    learned: 'A bus carries several bits on one wire; a display turns bits into a digit.',
     name: 'Show a number',
     brief: 'Make the display show the 4-bit number on the toggles (8·4·2·1), for every value.',
     hint: 'Lay a Bus (U) to the display, then put each toggle onto its bit with a Join (I). Set the bit with [ and ].',
@@ -272,6 +284,7 @@ export const LEVELS = [
   },
   {
     id: 'counter-display',
+    learned: 'Each flip-flop halves the frequency of the one before it: that is counting in binary.',
     name: 'Count to F',
     brief: 'Make the display count 0, 1, 2 … F, 0, 1 … on its own: a 4-bit counter driving the display. A one-tick flicker while the carry ripples is fine.',
     hint: 'A clock, four D flip-flops each feeding Q̄ back to D and clocking the next bit, then Joins onto a bus.',

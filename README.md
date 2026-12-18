@@ -138,6 +138,11 @@ per clock period).
   | 14 | Show a number | Toggles → bus → display, all 16 values |
   | 15 | Count to F | A 4-bit counter driving the display |
 
+  **Scores**: a solved level shows how many gates you used (wiring, toggles,
+  lamps and labels are free) and how many ticks its outputs take to settle
+  in the worst case. The best of each is saved per level. Each campaign level
+  then shows a one-line *what you learned*.
+
   `test/campaign.test.js` builds a reference solution for every level, then
   checks three things: each starter fails, each solution passes, and
   near-misses fail. The near-misses are a forbidden part, the wrong gate, a
