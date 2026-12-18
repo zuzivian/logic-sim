@@ -100,6 +100,24 @@ per clock period).
   themselves when you do the thing they ask, or you can skip any step or the
   whole tour. The **?** button replays it. A board opened from a share link
   doesn't start the tour.
+- **Make a level** (Board → Make a level from this board):
+  1. Build a working solution with toggles and lamps (or a display).
+  2. Name the inputs and outputs.
+  3. Pick a goal: a **truth table**, or a **sequence** of steps for circuits
+     with memory, where each step sets some toggles and runs N ticks.
+  4. Press **Fill from my board**, and the engine runs your solution to
+     record the expected outputs. Any value can be clicked to change it.
+  5. Add a brief and a hint, and tick any parts that aren't allowed.
+
+  **Check my board** proves your own solution passes. **Copy level link**
+  packs the whole level into a `#l=` link: name, brief, hint, the goal, banned
+  parts, and a starter board. The starter keeps only the toggles, lamps,
+  displays and labels unless you choose to keep your logic. Whoever opens the
+  link gets the board, a level card with the goal table, and an engine-graded
+  Check. There is no server. Level data from a link is cleaned before use.
+  `test/custom.test.js` covers recording a table and a sequence (a latch),
+  display outputs, banned parts, starters that fail while the author's board
+  passes, link round trips, and junk input.
 - **Puzzle of the day** (top of the Board panel): the local date seeds a small
   truth table with 2 or 3 inputs and one output. It is generated on the
   device, so everyone on the same date gets the same puzzle and nothing is
@@ -286,7 +304,9 @@ src/core/serialize.js board ⇄ data ⇄ share string
 src/core/history.js  undo/redo over board snapshots
 src/core/challenges.js grading helpers + three classic puzzles
 src/core/campaign.js 15 levels: starters, briefs, hints, graders
-src/core/daily.js    puzzle of the day: seeded tables, grading, streaks
+src/core/daily.js    puzzle of the day: seeded tables, par, grading, streaks
+src/core/custom.js   player-made levels: spec, recording, grading
+src/ui/maker.js      the level maker dialog
 src/ui/storage.js    guarded localStorage (autosave + named saves)
 src/ui/tour.js       first-run tour
 src/ui/view.js       canvas renderer

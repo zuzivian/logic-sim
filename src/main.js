@@ -8,6 +8,8 @@ import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
 import { LEVELS, levelById } from './core/campaign.js';
 import { localDate, streak, logicCount } from './core/daily.js';
+import { customLevel } from './core/custom.js';
+import { Maker } from './ui/maker.js';
 import { adderN } from './core/examples.js';
 import { Tour } from './ui/tour.js';
 
@@ -189,6 +191,14 @@ const app = {
     storage.autosave(this.boardData());
     this.commitHistory(); // loading is undoable
     this.emit('load', id);
+  },
+
+  loadCustom(spec) {
+    const level = customLevel(spec);
+    this.loadData(boardToData(level.build(), { title: level.name, challenge: 'custom', custom: level.spec }));
+    storage.autosave(this.fullData());
+    this.commitHistory();
+    this.emit('load', 'custom');
   },
 
   loadChallenge(id) {
@@ -505,16 +515,32 @@ function toast(msg, link) {
 }
 
 // Challenge card: brief, hint and an engine-graded Check button.
+// The level a board belongs to: a player-made level carried in its
+// metadata, or a campaign / daily level by id.
+function resolveLevel(meta) {
+  if (!meta) return null;
+  if (meta.custom) {
+    try {
+      return customLevel(meta.custom);
+    } catch {
+      return null;
+    }
+  }
+  return meta.challenge ? levelById(meta.challenge) || null : null;
+}
+
 const challengeCard = {
   el: document.getElementById('challenge'),
   id: null,
   build(meta) {
-    const ch = meta && meta.challenge && levelById(meta.challenge);
+    const ch = resolveLevel(meta);
+    this.level = ch;
     this.id = ch ? ch.id : null;
     this.el.hidden = !ch;
     this.el.classList.remove('solved');
     if (!ch) return;
-    this.el.querySelector('.ch-name').textContent = ch.daily ? ch.name : `Level ${ch.number} of ${LEVELS.length} · ${ch.name}`;
+    this.el.querySelector('.ch-name').textContent =
+      ch.daily ? ch.name : ch.custom ? `Player level · ${ch.name}` : `Level ${ch.number} of ${LEVELS.length} · ${ch.name}`;
     this.renderTable(ch);
     this.el.querySelector('.ch-learned').hidden = true;
     this.el.querySelector('#ch-next').hidden = true;
@@ -527,7 +553,7 @@ const challengeCard = {
     this.el.querySelector('.ch-details').replaceChildren();
   },
   check() {
-    const ch = levelById(this.id);
+    const ch = this.level;
     if (!ch) return;
     const r = ch.check(grid, app.meta);
     this.el.classList.toggle('solved', r.pass);
@@ -547,6 +573,11 @@ const challengeCard = {
       app.emit('solved', ch.id);
       this.el.querySelector('.ch-summary').textContent =
         `★ ${r.summary}${r.ticks ? ` Settles in ${r.ticks} tick${r.ticks === 1 ? '' : 's'}.` : ''} Best today: ${solved[ch.date]}. Streak: ${streak(solved)} day${streak(solved) === 1 ? '' : 's'}.`;
+      return;
+    }
+    if (r.pass && ch.custom) {
+      app.emit('solved', ch.id);
+      this.el.querySelector('.ch-summary').textContent = `★ Solved: ${score}.`;
       return;
     }
     if (r.pass) {
@@ -583,10 +614,12 @@ challengeCard.renderTable = function (ch) {
     for (const c of cells) row.append(Object.assign(document.createElement(tag), { textContent: c }));
     return row;
   };
-  box.append(tr([...ch.inputs, 'Q'], 'th'));
+  const outs = ch.outputNames || ['Q'];
+  box.append(tr([...ch.inputs, ...outs], 'th'));
   ch.table.forEach((q, r) => {
-    const row = tr([...ch.inputs.map((_, i) => (r >> (n - 1 - i)) & 1), q]);
-    if (q) row.classList.add('on');
+    const vals = Array.isArray(q) ? q : [q];
+    const row = tr([...ch.inputs.map((_, i) => (r >> (n - 1 - i)) & 1), ...vals.map((v) => v.toString(16).toUpperCase())]);
+    if (vals.some(Boolean)) row.classList.add('on');
     box.append(row);
   });
 };
@@ -642,6 +675,13 @@ document.getElementById('ch-next').addEventListener('click', () => {
   if (next) app.loadChallenge(next.id);
 });
 
+// Level maker.
+const maker = new Maker({ dialog: document.getElementById('maker'), grid, app, toast });
+document.getElementById('make-level').addEventListener('click', () => {
+  dialog.close();
+  maker.open();
+});
+
 // Readout card: shows rows of switches/lamps as binary + decimal.
 const readout = {
   el: document.getElementById('readout'),
@@ -689,7 +729,7 @@ const KEYS = {
 };
 window.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
-  if (mod && !e.altKey && !(e.target instanceof HTMLInputElement) && !dialog.open) {
+  if (mod && !e.altKey && !(e.target instanceof HTMLInputElement) && !document.querySelector('dialog[open]')) {
     const k = e.key.toLowerCase();
     if (k === 'z' || k === 'y') {
       e.preventDefault();
@@ -698,7 +738,7 @@ window.addEventListener('keydown', (e) => {
       return;
     }
   }
-  if (e.target instanceof HTMLInputElement || dialog.open || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target instanceof HTMLInputElement || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === ' ') {
     e.preventDefault();
@@ -757,6 +797,20 @@ function frame() {
 
 // Start-up: a shared link wins, then the last autosave, then the gallery.
 async function boot() {
+  const lv = location.hash.match(/^#l=([A-Za-z0-9_-]+)$/);
+  if (lv) {
+    try {
+      app.loadCustom(await unpackBoard(lv[1]));
+      app.history.reset(app.boardData());
+      app.bootedFromShare = true;
+      toast('Loaded a player-made level. Press Check when you think you have it.');
+    } catch {
+      toast('That level link could not be read.');
+      app.loadExample('gallery');
+    }
+    history.replaceState(null, '', location.pathname + location.search);
+    return;
+  }
   const m = location.hash.match(/^#b=([A-Za-z0-9_-]+)$/);
   if (m) {
     try {
@@ -787,7 +841,7 @@ async function boot() {
 }
 
 window.addEventListener('hashchange', () => {
-  if (location.hash.startsWith('#b=')) boot();
+  if (location.hash.startsWith('#b=') || location.hash.startsWith('#l=')) boot();
 });
 
 const tour = new Tour(app, document.getElementById('tour'));
