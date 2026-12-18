@@ -11,7 +11,7 @@ const SW = () => ({ type: 'switch', on: false });
 const LAMP = () => ({ type: 'lamp' });
 const label = (text, align) => ({ type: 'label', text, ...(align ? { align } : {}) });
 
-function cloneGrid(grid) {
+export function cloneGrid(grid) {
   const g = new Grid();
   for (const [k, c] of grid.cells) g.cells.set(k, { ...c });
   g.version++;
@@ -19,7 +19,7 @@ function cloneGrid(grid) {
 }
 
 // Look up the challenge's inputs and outputs; report anything missing.
-function findIO(grid, io) {
+export function findIO(grid, io) {
   const problems = [];
   for (const [name, [x, y], type] of io) {
     const c = grid.get(x, y);
@@ -47,7 +47,7 @@ function runVectors(grid, inputs, outputs, vectors, settle) {
   return details;
 }
 
-function result(details, problems = []) {
+export function result(details, problems = []) {
   const all = [...problems.map((text) => ({ ok: false, text })), ...details];
   const passed = all.filter((d) => d.ok).length;
   const pass = all.length > 0 && passed === all.length;

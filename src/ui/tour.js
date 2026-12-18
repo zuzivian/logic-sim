@@ -108,7 +108,7 @@ export class Tour {
     el.querySelector('.tour-step').textContent = 'Tour · done';
     el.querySelector('.tour-title').textContent = 'That’s the whole idea';
     el.querySelector('.tour-body').textContent =
-      'Everything else is building. Board → Challenges has three puzzles the engine will grade, and Share turns any board into a link.';
+      'Everything else is building. Board → Campaign has 15 levels the engine will grade, from one wire to a counter on a display. Share turns any board into a link.';
     el.querySelector('.tour-extra').hidden = true;
     const nextBtn = el.querySelector('.tour-next');
     nextBtn.textContent = 'Close';

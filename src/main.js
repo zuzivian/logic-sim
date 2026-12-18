@@ -6,7 +6,7 @@ import { View } from './ui/view.js';
 import { Input } from './ui/input.js';
 import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
-import { CHALLENGES, challengeById } from './core/challenges.js';
+import { LEVELS, levelById } from './core/campaign.js';
 import { adderN } from './core/examples.js';
 import { Tour } from './ui/tour.js';
 
@@ -171,9 +171,9 @@ const app = {
   },
 
   loadChallenge(id) {
-    const ch = challengeById(id);
+    const ch = levelById(id);
     if (!ch) return;
-    const meta = { title: ch.name, challenge: ch.id };
+    const meta = { title: `Level ${ch.number} · ${ch.name}`, challenge: ch.id };
     if (id === 'adder-2') meta.readouts = adderN(2).meta.readouts;
     this.loadData(boardToData(ch.build(), meta));
     storage.autosave(this.boardData());
@@ -338,10 +338,16 @@ for (const ex of EXAMPLES) {
   examplesBox.append(b);
 }
 const challengesBox = document.getElementById('challenges');
-const SOLVED_KEY = 'sparkloom.challenges.v1';
+// Stars: one per solved level, kept in this browser. Challenges solved
+// before the campaign existed carry over.
+const SOLVED_KEY = 'sparkloom.campaign.v1';
+const OLD_SOLVED_KEY = 'sparkloom.challenges.v1';
 function solvedSet() {
   try {
-    return new Set(JSON.parse(localStorage.getItem(SOLVED_KEY) || '[]'));
+    return new Set([
+      ...JSON.parse(localStorage.getItem(SOLVED_KEY) || '[]'),
+      ...JSON.parse(localStorage.getItem(OLD_SOLVED_KEY) || '[]'),
+    ]);
   } catch {
     return new Set();
   }
@@ -358,12 +364,20 @@ function markSolved(id) {
 function renderChallenges() {
   challengesBox.replaceChildren();
   const solved = solvedSet();
-  for (const ch of CHALLENGES) {
+  const next = LEVELS.find((l) => !solved.has(l.id));
+  document.getElementById('stars').textContent = `${LEVELS.filter((l) => solved.has(l.id)).length} / ${LEVELS.length} ★`;
+  for (const ch of LEVELS) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = ch.name;
+    b.className = 'level';
+    const star = Object.assign(document.createElement('span'), { className: 'star', textContent: solved.has(ch.id) ? '★' : '☆' });
+    const num = Object.assign(document.createElement('span'), { className: 'num', textContent: String(ch.number) });
+    const name = Object.assign(document.createElement('span'), { className: 'lname', textContent: ch.name });
+    b.append(num, name, star);
     b.title = ch.brief;
-    if (solved.has(ch.id)) b.classList.add('done');
+    b.setAttribute('aria-label', `Level ${ch.number}: ${ch.name}${solved.has(ch.id) ? ', solved' : ''}`);
+    if (solved.has(ch.id)) b.classList.add('solved');
+    if (ch === next) b.classList.add('next');
     b.addEventListener('click', () => {
       if (app.editedSinceLoad && grid.cells.size && !confirm('Replace this board? Save it first to keep it.')) return;
       app.loadChallenge(ch.id);
@@ -467,12 +481,13 @@ const challengeCard = {
   el: document.getElementById('challenge'),
   id: null,
   build(meta) {
-    const ch = meta && meta.challenge && challengeById(meta.challenge);
+    const ch = meta && meta.challenge && levelById(meta.challenge);
     this.id = ch ? ch.id : null;
     this.el.hidden = !ch;
     this.el.classList.remove('solved');
     if (!ch) return;
-    this.el.querySelector('.ch-name').textContent = `Challenge · ${ch.name}`;
+    this.el.querySelector('.ch-name').textContent = `Level ${ch.number} of ${LEVELS.length} · ${ch.name}`;
+    this.el.querySelector('#ch-next').hidden = true;
     this.el.querySelector('.ch-brief').textContent = ch.brief;
     this.el.querySelector('.ch-hint p').textContent = ch.hint;
     this.el.querySelector('.ch-hint').open = false;
@@ -480,7 +495,7 @@ const challengeCard = {
     this.el.querySelector('.ch-details').replaceChildren();
   },
   check() {
-    const ch = challengeById(this.id);
+    const ch = levelById(this.id);
     if (!ch) return;
     const r = ch.check(grid, app.meta);
     this.el.classList.toggle('solved', r.pass);
@@ -493,10 +508,20 @@ const challengeCard = {
     if (r.pass) {
       markSolved(ch.id);
       app.emit('solved', ch.id);
+      this.el.querySelector('.ch-summary').textContent = `★ ${r.summary}`;
+      const next = LEVELS[ch.number];
+      const btn = this.el.querySelector('#ch-next');
+      btn.hidden = !next;
+      if (next) btn.textContent = `Next: ${next.name} →`;
     }
   },
 };
 document.getElementById('ch-check').addEventListener('click', () => challengeCard.check());
+document.getElementById('ch-next').addEventListener('click', () => {
+  const cur = levelById(challengeCard.id);
+  const next = cur && LEVELS[cur.number];
+  if (next) app.loadChallenge(next.id);
+});
 
 // Readout card: shows rows of switches/lamps as binary + decimal.
 const readout = {
