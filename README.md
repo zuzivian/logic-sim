@@ -100,6 +100,17 @@ per clock period).
   themselves when you do the thing they ask, or you can skip any step or the
   whole tour. The **?** button replays it. A board opened from a share link
   doesn't start the tour.
+- **Puzzle of the day** (top of the Board panel): the local date seeds a small
+  truth table with 2 or 3 inputs and one output. It is generated on the
+  device, so everyone on the same date gets the same puzzle and nothing is
+  fetched. It is never trivial: not constant, not a plain wire and not a
+  single NOT. Build a circuit that matches every row. Your score is the
+  number of logic parts used (wiring, toggles, lamps and labels are free),
+  and lower is better. Your best score per day and your streak of
+  consecutive days are kept in this browser. Daily boards keep their card
+  when shared, so a friend can open your solution and press Check.
+  `test/daily.test.js` covers determinism, a year of non-trivial puzzles,
+  grading and scoring, and streaks across a year end.
 - **Campaign** (Board → Campaign): 15 levels in order, each graded by the
   engine. **Check** copies your board and runs the level's script from a
   fresh start, keeping state from step to step so memory levels can be graded.
@@ -268,6 +279,7 @@ src/core/serialize.js board ⇄ data ⇄ share string
 src/core/history.js  undo/redo over board snapshots
 src/core/challenges.js grading helpers + three classic puzzles
 src/core/campaign.js 15 levels: starters, briefs, hints, graders
+src/core/daily.js    puzzle of the day: seeded tables, grading, streaks
 src/ui/storage.js    guarded localStorage (autosave + named saves)
 src/ui/tour.js       first-run tour
 src/ui/view.js       canvas renderer

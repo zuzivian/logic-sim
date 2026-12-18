@@ -163,6 +163,7 @@
       <section id="challenge" class="challenge" hidden aria-live="polite">
         <h2 class="ch-name"></h2>
         <p class="ch-brief"></p>
+        <table class="ch-table" hidden></table>
         <details class="ch-hint"><summary>Hint</summary><p></p></details>
         <div class="ch-actions">
           <button id="ch-check" class="primary" type="button">Check</button>
@@ -195,6 +196,10 @@
         <button value="close" aria-label="Close">✕</button>
       </header>
       <section>
+        <button id="daily-btn" type="button" class="daily">
+          <span class="daily-title">Puzzle of the day</span>
+          <span id="daily-sub" class="daily-sub"></span>
+        </button>
         <h3>Campaign <span id="stars" class="stars"></span></h3>
         <div class="levels" id="challenges"></div>
       </section>

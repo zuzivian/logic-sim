@@ -7,6 +7,7 @@ import { Input } from './ui/input.js';
 import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
 import { LEVELS, levelById } from './core/campaign.js';
+import { localDate, streak } from './core/daily.js';
 import { adderN } from './core/examples.js';
 import { Tour } from './ui/tour.js';
 
@@ -382,6 +383,12 @@ function markSolved(id) {
   }
 }
 function renderChallenges() {
+  const today = localDate();
+  const solvedDaily = dailySolved();
+  const n = streak(solvedDaily, today);
+  document.getElementById('daily-sub').textContent =
+    (solvedDaily[today] !== undefined ? `★ solved with ${solvedDaily[today]} parts` : 'new today') +
+    (n ? ` · ${n}-day streak` : '');
   challengesBox.replaceChildren();
   const solved = solvedSet();
   const next = LEVELS.find((l) => !solved.has(l.id));
@@ -506,7 +513,8 @@ const challengeCard = {
     this.el.hidden = !ch;
     this.el.classList.remove('solved');
     if (!ch) return;
-    this.el.querySelector('.ch-name').textContent = `Level ${ch.number} of ${LEVELS.length} · ${ch.name}`;
+    this.el.querySelector('.ch-name').textContent = ch.daily ? ch.name : `Level ${ch.number} of ${LEVELS.length} · ${ch.name}`;
+    this.renderTable(ch);
     this.el.querySelector('#ch-next').hidden = true;
     // Small screens start with the card folded so the board stays visible.
     this.el.classList.toggle('collapsed', innerHeight < 600 || innerWidth < 420);
@@ -528,6 +536,15 @@ const challengeCard = {
       ...rows.map((d) => Object.assign(document.createElement('li'), { className: d.ok ? '' : 'bad', textContent: d.text })),
     );
     if (!r.pass) this.el.classList.remove('collapsed'); // show what failed
+    if (r.pass && ch.daily) {
+      const solved = dailySolved();
+      solved[ch.date] = Math.min(solved[ch.date] ?? Infinity, r.parts);
+      saveDaily(solved);
+      app.emit('solved', ch.id);
+      this.el.querySelector('.ch-summary').textContent =
+        `★ ${r.summary} Best: ${solved[ch.date]}. Streak: ${streak(solved)} day${streak(solved) === 1 ? '' : 's'}.`;
+      return;
+    }
     if (r.pass) {
       markSolved(ch.id);
       app.emit('solved', ch.id);
@@ -539,6 +556,48 @@ const challengeCard = {
     }
   },
 };
+challengeCard.renderTable = function (ch) {
+  const box = this.el.querySelector('.ch-table');
+  box.replaceChildren();
+  box.hidden = !ch.table;
+  if (!ch.table) return;
+  const n = ch.inputs.length;
+  const tr = (cells, tag = 'td') => {
+    const row = document.createElement('tr');
+    for (const c of cells) row.append(Object.assign(document.createElement(tag), { textContent: c }));
+    return row;
+  };
+  box.append(tr([...ch.inputs, 'Q'], 'th'));
+  ch.table.forEach((q, r) => {
+    const row = tr([...ch.inputs.map((_, i) => (r >> (n - 1 - i)) & 1), q]);
+    if (q) row.classList.add('on');
+    box.append(row);
+  });
+};
+
+// Puzzle of the day: best part count per date, kept in this browser.
+const DAILY_KEY = 'sparkloom.daily.v1';
+function dailySolved() {
+  try {
+    const v = JSON.parse(localStorage.getItem(DAILY_KEY) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+function saveDaily(v) {
+  try {
+    localStorage.setItem(DAILY_KEY, JSON.stringify(v));
+  } catch {
+    /* storage blocked: the streak just won't persist */
+  }
+}
+document.getElementById('daily-btn').addEventListener('click', () => {
+  if (app.editedSinceLoad && grid.cells.size && !confirm('Replace this board? Save it first to keep it.')) return;
+  app.loadChallenge(`daily-${localDate()}`);
+  dialog.close();
+});
+
 document.getElementById('ch-check').addEventListener('click', () => challengeCard.check());
 document.querySelector('#challenge .ch-name').addEventListener('click', () => {
   challengeCard.el.classList.toggle('collapsed');

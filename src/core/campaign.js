@@ -7,6 +7,7 @@
 import { Grid } from './grid.js';
 import { Engine } from './engine.js';
 import { CHALLENGES, cloneGrid, findIO, result } from './challenges.js';
+import { dailyPuzzle } from './daily.js';
 import { halfAdder, fullAdder, register4, busDisplay, counterDisplay } from './examples.js';
 
 const SW = () => ({ type: 'switch', on: false });
@@ -319,4 +320,7 @@ function countCheck(at) {
 }
 
 LEVELS.forEach((l, i) => (l.number = i + 1));
-export const levelById = (id) => LEVELS.find((l) => l.id === id);
+export const levelById = (id) => {
+  if (typeof id === 'string' && /^daily-\d{4}-\d{2}-\d{2}$/.test(id)) return dailyPuzzle(id.slice(6));
+  return LEVELS.find((l) => l.id === id);
+};
