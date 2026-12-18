@@ -10,10 +10,10 @@ import { CHALLENGES, challengeById } from './core/challenges.js';
 import { adderN } from './core/examples.js';
 import { Tour } from './ui/tour.js';
 
-const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'delay', 'clock', 'label']);
+const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'delay', 'clock', 'latch', 'dff', 'label']);
 const NAMES = {
   trace: 'Trace', bridge: 'Bridge', source: 'Spring', switch: 'Toggle', lamp: 'Lamp',
-  not: 'NOT', and: 'AND', or: 'OR', xor: 'XOR', delay: 'Delay', clock: 'Clock', label: 'Label',
+  not: 'NOT', and: 'AND', or: 'OR', xor: 'XOR', delay: 'Delay', clock: 'Clock', latch: 'SR latch', dff: 'D flip-flop', label: 'Label',
 };
 // The one numeric setting a part has, if any.
 const SETTING = {
@@ -538,7 +538,7 @@ const readout = {
 
 const KEYS = {
   h: 'hand', t: 'trace', w: 'trace', b: 'bridge', s: 'source', g: 'switch', l: 'lamp',
-  n: 'not', a: 'and', o: 'or', x: 'xor', d: 'delay', c: 'clock', k: 'label', e: 'erase',
+  n: 'not', a: 'and', o: 'or', x: 'xor', d: 'delay', c: 'clock', j: 'latch', p: 'dff', k: 'label', e: 'erase',
 };
 window.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;

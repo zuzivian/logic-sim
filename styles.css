@@ -149,6 +149,8 @@ kbd {
 .glyph.and { color: #8fb8ff; }
 .glyph.or { color: #c49bff; }
 .glyph.xor { color: #7fe0ff; }
+.glyph.latch { color: #ffc46b; }
+.glyph.dff { color: #f0a6ff; }
 button svg .green { stroke: #9be37a; }
 button svg .green-fill { fill: #9be37a; stroke: none; }
 button svg .fill-dim { fill: #58607a; stroke: none; }

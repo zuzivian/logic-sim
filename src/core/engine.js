@@ -45,6 +45,21 @@ function facing(dir = 0, inputs = ['back', 'left', 'right']) {
   return p;
 }
 
+// Ports by relative side: rel(dir, { front: 'out', back: 'in', ... }).
+function rel(dir = 0, roles) {
+  const id = `${dir}:${JSON.stringify(roles)}`;
+  let p = portCache.get(id);
+  if (!p) {
+    const arr = ['none', 'none', 'none', 'none'];
+    const off = { front: 0, right: 1, back: 2, left: 3 };
+    for (const [side, role] of Object.entries(roles)) arr[(dir + off[side]) & 3] = role;
+    p = Object.freeze(arr);
+    portCache.set(id, p);
+  }
+  return p;
+}
+const side = (c, s) => ((c.dir || 0) + { front: 0, right: 1, back: 2, left: 3 }[s]) & 3;
+
 // A gate combines only the inputs that are actually wired to something, so
 // a two-input gate can take its inputs from any two of its three input sides.
 const gate = (combine) => ({
@@ -89,6 +104,36 @@ export const TYPES = {
       while (buf.length < n) buf.push(0);
       return buf[n - 1];
     },
+  },
+  // SR latch: S on the left, R on the right; Q out the front, not-Q out the
+  // back. R wins if both are on. Like a gate, it answers one tick later.
+  latch: {
+    ports: (c) => rel(c.dir, { front: 'out', back: 'out', left: 'in', right: 'in' }),
+    directional: true,
+    step: (c, ins, st) => {
+      if (ins[side(c, 'right')]) st.q = 0;
+      else if (ins[side(c, 'left')]) st.q = 1;
+      return (st.q ||= 0);
+    },
+    drive: (c, st, d) => (d === side(c, 'front') ? st.q | 0 : st.q ? 0 : 1),
+  },
+  // D flip-flop: D at the back, clock on the left; Q out the front, not-Q out
+  // the right. On a rising clock edge (low on the previous tick's inputs,
+  // high on this one) Q takes D. D and the clock are sampled together, so a D
+  // that changes in the same tick as the edge is captured. Powers up at 0,
+  // and its first sample only sets the baseline: a clock already high when
+  // the part appears is not an edge.
+  dff: {
+    ports: (c) => rel(c.dir, { front: 'out', right: 'out', back: 'in', left: 'in' }),
+    directional: true,
+    step: (c, ins, st) => {
+      const clk = ins[side(c, 'left')] ? 1 : 0;
+      if (st.prevClk === undefined) st.prevClk = clk;
+      if (clk && !st.prevClk) st.q = ins[side(c, 'back')] ? 1 : 0;
+      st.prevClk = clk;
+      return (st.q ||= 0);
+    },
+    drive: (c, st, d) => (d === side(c, 'front') ? st.q | 0 : st.q ? 0 : 1),
   },
   // Clock: drives all four sides. High for the first ceil(period/2) ticks of
   // each period, low for the rest.
@@ -319,12 +364,13 @@ export class Engine {
       if (T.output) st.out = T.output(c, st);
     }
     for (const net of this.nets) {
+      // Wired-OR of every driver. Parts with more than one output say per
+      // side what they drive; the rest drive their single `out`.
       let v = 0;
-      for (const [k] of net.drivers) {
-        if (this.comps.get(k).out) {
-          v = 1;
-          break;
-        }
+      for (const [k, d] of net.drivers) {
+        const st = this.comps.get(k);
+        const T = TYPES[cells.get(k).type];
+        v |= (T.drive ? T.drive(cells.get(k), st, d) : st.out) | 0;
       }
       net.value = v;
     }

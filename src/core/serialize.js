@@ -5,6 +5,7 @@
 //   t trace   b bridge   s spring   l lamp
 //   g0 / g1   toggle off / on
 //   n<d> a<d> o<d> x<d>   NOT / AND / OR / XOR facing d (0 E, 1 S, 2 W, 3 N)
+//   q<d> f<d>             SR latch / D flip-flop facing d
 //   d<d>.<n>  delay facing d, n ticks
 //   c<p>      clock with period p
 //   L<align>:<text>   label (align: '' left, 'c' centre)
@@ -15,8 +16,8 @@ import { Grid } from './grid.js';
 import { parseKey } from './grid.js';
 import { TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, clampInt } from './engine.js';
 
-const GATE_CODE = { not: 'n', and: 'a', or: 'o', xor: 'x' };
-const CODE_GATE = { n: 'not', a: 'and', o: 'or', x: 'xor' };
+const GATE_CODE = { not: 'n', and: 'a', or: 'o', xor: 'x', latch: 'q', dff: 'f' };
+const CODE_GATE = { n: 'not', a: 'and', o: 'or', x: 'xor', q: 'latch', f: 'dff' };
 
 export function encodeCell(c) {
   switch (c.type) {

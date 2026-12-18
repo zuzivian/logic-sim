@@ -35,6 +35,8 @@ export const GATE_STYLE = {
   or: { label: 'OR', accent: '#c49bff' },
   xor: { label: 'XOR', accent: '#7fe0ff' },
   delay: { label: 'DLY', accent: '#c9cfdf' },
+  latch: { label: 'SR', accent: '#ffc46b' },
+  dff: { label: 'DFF', accent: '#f0a6ff' },
   clock: { label: 'CLK', accent: '#9be37a', dim: '#4c6a40' },
 };
 
@@ -441,6 +443,25 @@ export class View {
     ctx.arc(cs * 0.36, 0, cs * 0.09, 0, Math.PI * 2);
     ctx.fillStyle = out ? P.traceOn : P.knobOff;
     ctx.fill();
+    if (c.type === 'latch' || c.type === 'dff') {
+      // Second output (not-Q): back for the latch, right side for the flip-flop.
+      const nq = st && st.q ? 0 : 1;
+      const [nx, ny] = c.type === 'latch' ? [-cs * 0.36, 0] : [0, cs * 0.34];
+      ctx.beginPath();
+      ctx.arc(nx, ny, cs * 0.07, 0, Math.PI * 2);
+      ctx.fillStyle = st && nq ? P.traceOn : P.knobOff;
+      ctx.fill();
+      if (c.type === 'dff') {
+        // Clock notch on the left (north when facing east).
+        ctx.beginPath();
+        ctx.moveTo(-cs * 0.1, -cs * 0.34);
+        ctx.lineTo(0, -cs * 0.22);
+        ctx.lineTo(cs * 0.1, -cs * 0.34);
+        ctx.strokeStyle = style.accent;
+        ctx.lineWidth = line;
+        ctx.stroke();
+      }
+    }
     if (c.type === 'delay') {
       // Pipeline dots, oldest nearest the output.
       const n = c.delay ?? 2;
