@@ -308,6 +308,59 @@ export function counter4(period = 8) {
   };
 }
 
+// Bus & display: four toggles join onto a bus, a 7-segment display shows
+// the number, and four splits read each bit back out to lamps.
+export function busDisplay() {
+  const grid = new Grid();
+  const p = painter(grid);
+  const io = { in: [], out: [], display: [13, 0] };
+  p.hline(0, 12, 0, () => ({ type: 'bus' }));
+  p.put(13, 0, { type: 'display' });
+  [1, 3, 5, 7].forEach((x, i) => {
+    const bit = 3 - i;
+    p.put(x, 1, { type: 'join', dir: 1, bit }); // back (north) on the bus
+    p.put(x, 2, T());
+    p.put(x, 3, SW());
+    p.put(x, -1, { type: 'split', dir: 3, bit }); // back (south) on the bus
+    p.put(x, -2, T());
+    p.put(x, -3, LAMP());
+    p.label(x, 4, String(1 << bit), 'center');
+    io.in.push([x, 3]);
+    io.out.push([x, -3]);
+  });
+  p.label(-1, -6, 'Bus & display · joins put bits on the bus, splits take them off');
+  return {
+    grid,
+    meta: {
+      title: 'Bus & display',
+      readouts: [
+        { label: 'In', cells: io.in },
+        { label: 'Out', cells: io.out, result: true },
+      ],
+    },
+    io,
+  };
+}
+
+// The 4-bit counter with each bit joined onto a bus that drives a display.
+export function counterDisplay(period = 8) {
+  const c = counter4(period);
+  const p = painter(c.grid);
+  c.io.q.forEach(([x], i) => {
+    // Replace the lamp under each bit with a join facing north (Q above it).
+    p.put(x, 2, { type: 'join', dir: 3, bit: 3 - i });
+    c.grid.remove(x, 3); // weight label
+  });
+  p.hline(0, 12, 3, () => ({ type: 'bus' }));
+  p.put(13, 3, { type: 'display' });
+  // Clear the old title label and add a new one.
+  for (const [k, cell] of c.grid.cells) {
+    if (cell.type === 'label' && cell.text.startsWith('4-bit counter')) c.grid.cells.delete(k);
+  }
+  p.label(0, -4, 'Counter on a display · four flip-flops, a bus and a 7-segment digit');
+  return { grid: c.grid, meta: { title: 'Counter on a display' }, io: { display: [13, 3], clock: c.io.clock } };
+}
+
 const GALLERY = `
 .o==.......o==.......o==................
 ...=.........=.........=................
@@ -347,4 +400,6 @@ export const EXAMPLES = [
   { id: 'memory', name: 'Latch & flip-flop', build: memory },
   { id: 'register', name: '4-bit register', build: register4 },
   { id: 'counter', name: '4-bit counter', build: () => counter4() },
+  { id: 'bus', name: 'Bus & display', build: busDisplay },
+  { id: 'counter-display', name: 'Counter on a display', build: () => counterDisplay() },
 ];

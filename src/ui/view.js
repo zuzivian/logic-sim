@@ -25,8 +25,16 @@ export const PALETTE = {
   hover: 'rgba(255, 255, 255, 0.35)',
   select: '#9db4ff',
   labelText: '#9aa1bb',
+  busOff: '#2f4a52',
+  busOn: '#5fe0cf',
+  busGlow: 'rgba(95, 224, 207, 0.16)',
+  segOn: '#ff9d5c',
+  segOff: '#2a2f42',
   text: '#e6e8f0',
 };
+
+// Hex digits on a 7-segment display: bit i lights segment "abcdefg"[i].
+const SEGMENTS = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f, 0x77, 0x7c, 0x39, 0x5e, 0x79, 0x71];
 
 // Accent colours for parts; labels are plain logic names.
 export const GATE_STYLE = {
@@ -36,6 +44,8 @@ export const GATE_STYLE = {
   xor: { label: 'XOR', accent: '#7fe0ff' },
   delay: { label: 'DLY', accent: '#c9cfdf' },
   latch: { label: 'SR', accent: '#ffc46b' },
+  join: { label: 'J', accent: '#5fe0cf' },
+  split: { label: 'S', accent: '#5fe0cf' },
   dff: { label: 'DFF', accent: '#f0a6ff' },
   clock: { label: 'CLK', accent: '#9be37a', dim: '#4c6a40' },
 };
@@ -148,6 +158,7 @@ export class View {
     const layer = () => ({ dim: new Path2D(), lit: new Path2D(), sparks: new Path2D() });
     const base = layer();
     const over = layer();
+    const busL = layer(); // buses draw as wider teal ribbons
     const sparkR = Math.max(1.2, cs * 0.06);
     const gap = SPARK_GAP * cs;
     const drift = this.reducedMotion ? 0 : (now / 1000) * SPARK_SPEED * cs;
@@ -175,7 +186,7 @@ export class View {
       const [x, y] = parseKey(k);
       if (!visible(x, y)) continue;
       const bridge = id !== k;
-      const Ly = bridge && id.endsWith('#v') ? over : base;
+      const Ly = bridge && id.endsWith('#v') ? over : engine.grid.cells.get(k).type === 'bus' ? busL : base;
       const cx = x * cs + this.ox + half;
       const cy = y * cs + this.oy + half;
       if (bridge) {
@@ -241,6 +252,24 @@ export class View {
     };
     strokeLayer(base, false);
     strokeLayer(over, true);
+    // Buses: a dark ribbon with a teal edge; live buses glow teal.
+    ctx.strokeStyle = P.busOff;
+    ctx.lineWidth = cs * 0.44;
+    ctx.stroke(busL.dim);
+    ctx.strokeStyle = P.bg;
+    ctx.lineWidth = cs * 0.16;
+    ctx.stroke(busL.dim);
+    ctx.strokeStyle = P.busGlow;
+    ctx.lineWidth = cs * 0.7;
+    ctx.stroke(busL.lit);
+    ctx.strokeStyle = P.busOn;
+    ctx.lineWidth = cs * 0.4;
+    ctx.stroke(busL.lit);
+    ctx.strokeStyle = P.bg;
+    ctx.lineWidth = cs * 0.12;
+    ctx.stroke(busL.lit);
+    ctx.fillStyle = P.spark;
+    ctx.fill(busL.sparks);
 
     // Components.
     for (const [k, c] of engine.grid.cells) {
@@ -281,8 +310,9 @@ export class View {
       const n = cells.get(`${x + DIRS[d][0]},${y + DIRS[d][1]}`);
       if (!n || !TYPES[n.type].wire) continue;
       const cx = sx + half, cy = sy + half;
-      ctx.strokeStyle = on[d] ? PALETTE.traceOn : PALETTE.traceOff;
-      ctx.lineWidth = cs * (on[d] ? 0.22 : 0.26);
+      const bus = ports[d] === 'bin' || ports[d] === 'bout';
+      ctx.strokeStyle = bus ? (on[d] ? PALETTE.busOn : PALETTE.busOff) : on[d] ? PALETTE.traceOn : PALETTE.traceOff;
+      ctx.lineWidth = cs * (bus ? 0.4 : on[d] ? 0.22 : 0.26);
       ctx.beginPath();
       ctx.moveTo(cx + DIRS[d][0] * cs * 0.3, cy + DIRS[d][1] * cs * 0.3);
       ctx.lineTo(cx + DIRS[d][0] * half, cy + DIRS[d][1] * half);
@@ -373,6 +403,8 @@ export class View {
       ctx.arc(cx, cy, cs * 0.22, 0, Math.PI * 2);
       ctx.fillStyle = mix(P.lampOff, P.lampOn, glow);
       ctx.fill();
+    } else if (c.type === 'display') {
+      this.drawDisplay(st ? st.value & 15 : null, sx, sy, cs);
     } else if (c.type === 'label') {
       if (cs >= 9) {
         const size = Math.max(9, cs * 0.42);
@@ -478,10 +510,50 @@ export class View {
     }
     ctx.restore();
     if (cs >= 18) {
-      const text = c.type === 'delay' ? `${c.delay ?? 2}` : style.label;
+      const text =
+        c.type === 'delay' ? `${c.delay ?? 2}`
+        : c.type === 'join' || c.type === 'split' ? `b${c.bit ?? 0}`
+        : style.label;
       const dy = c.type === 'delay' ? -cs * 0.06 : 0;
       this.label(text, cx - DIRS[c.dir || 0][0] * cs * 0.03, cy + dy, cs * (text.length > 2 ? 0.2 : 0.24), style.accent);
     }
+  }
+
+  // A 7-segment digit (hex) filling the cell. `value` null = ghost preview.
+  drawDisplay(value, sx, sy, cs) {
+    const { ctx } = this;
+    const P = PALETTE;
+    ctx.beginPath();
+    ctx.roundRect(sx + cs * 0.06, sy + cs * 0.02, cs * 0.88, cs * 0.96, cs * 0.12);
+    ctx.fillStyle = '#0c0e14';
+    ctx.fill();
+    ctx.lineWidth = Math.max(1, cs * 0.04);
+    ctx.strokeStyle = P.bodyEdge;
+    ctx.stroke();
+    const on = value === null ? 0x7f : SEGMENTS[value];
+    const w = cs * 0.46, h = cs * 0.36, t = Math.max(1.5, cs * 0.085);
+    const x0 = sx + (cs - w) / 2, y0 = sy + cs * 0.14;
+    // a b c d e f g as line segments.
+    const segs = [
+      [x0, y0, x0 + w, y0],
+      [x0 + w, y0, x0 + w, y0 + h],
+      [x0 + w, y0 + h, x0 + w, y0 + 2 * h],
+      [x0, y0 + 2 * h, x0 + w, y0 + 2 * h],
+      [x0, y0 + h, x0, y0 + 2 * h],
+      [x0, y0, x0, y0 + h],
+      [x0, y0 + h, x0 + w, y0 + h],
+    ];
+    ctx.lineCap = 'round';
+    ctx.lineWidth = t;
+    segs.forEach(([ax, ay, bx, by], i) => {
+      const lit = (on >> i) & 1;
+      const gx = (bx - ax) ? t * 0.7 : 0, gy = (by - ay) ? t * 0.7 : 0;
+      ctx.strokeStyle = lit && value !== null ? P.segOn : P.segOff;
+      ctx.beginPath();
+      ctx.moveTo(ax + gx, ay + gy);
+      ctx.lineTo(bx - gx, by - gy);
+      ctx.stroke();
+    });
   }
 
   label(text, x, y, size, color, halo) {
@@ -522,7 +594,7 @@ export class View {
     }
     ctx.restore();
     if (!cell && tool !== 'hand' && tool !== 'erase') {
-      if (tool === 'trace' || tool === 'bridge') {
+      if (tool === 'trace' || tool === 'bridge' || tool === 'bus') {
         ctx.save();
         ctx.globalAlpha = 0.45;
         ctx.fillStyle = PALETTE.traceOff;
