@@ -1,7 +1,10 @@
 // Pointer, wheel and keyboard handling for the board.
 //
 // Mouse: left = current tool, right/middle drag = pan, wheel = zoom.
-// Touch: one finger = current tool, two fingers = pan + pinch zoom.
+// Touch: one finger = current tool, two fingers = pan + pinch zoom. A touch
+// waits a moment (or a small drag) before it paints, so the first finger of
+// a pinch doesn't drop a part; a stroke begun just before a second finger
+// lands is rolled back.
 // The Hand tool pans on drag and flips toggles on tap.
 
 export class Input {
@@ -16,6 +19,8 @@ export class Input {
     this.last = null;
     this.lastCell = null;
     this.gesture = null;
+    this.pending = null; // touch paint waiting to start
+    this.strokeAt = 0;
 
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
@@ -38,7 +43,12 @@ export class Input {
     const p = this.pos(e);
     this.pointers.set(e.pointerId, p);
     if (this.pointers.size === 2) {
-      if (this.mode === 'paint') this.app.endStroke();
+      this.clearPending();
+      if (this.mode === 'paint') {
+        // A second finger soon after the first: it was a pinch, not a stroke.
+        if (performance.now() - this.strokeAt < 350) this.app.cancelStroke();
+        else this.app.endStroke();
+      }
       this.mode = 'gesture';
       this.gesture = this.gestureState();
       this.view.hover = null;
@@ -53,11 +63,29 @@ export class Input {
       this.mode = 'pan';
       return;
     }
-    this.mode = 'paint';
     const cell = this.view.cellAt(...p);
+    if (e.pointerType === 'touch') {
+      this.mode = 'pending';
+      this.pending = { cell, timer: setTimeout(() => this.startPaint(), 120) };
+      return;
+    }
     this.lastCell = cell;
+    this.startPaint(cell);
+  }
+
+  startPaint(cell = this.pending && this.pending.cell) {
+    this.clearPending();
+    if (!cell) return;
+    this.mode = 'paint';
+    this.lastCell = cell;
+    this.strokeAt = performance.now();
     this.app.beginStroke();
-    this.app.applyTool(tool, cell[0], cell[1], true);
+    this.app.applyTool(this.app.tool, cell[0], cell[1], true);
+  }
+
+  clearPending() {
+    if (this.pending) clearTimeout(this.pending.timer);
+    this.pending = null;
   }
 
   gestureState() {
@@ -83,6 +111,10 @@ export class Input {
     }
     if (!this.mode || e.pointerId !== [...this.pointers.keys()][0]) return;
     if (Math.hypot(p[0] - this.start[0], p[1] - this.start[1]) > 4) this.moved = true;
+    if (this.mode === 'pending') {
+      if (!this.moved) return;
+      this.startPaint();
+    }
 
     if (this.mode === 'pan') {
       this.view.ox += p[0] - this.last[0];
@@ -106,6 +138,11 @@ export class Input {
   up(e, cancelled = false) {
     const wasPan = this.mode === 'pan' && this.pointers.size === 1;
     this.pointers.delete(e.pointerId);
+    if (this.mode === 'pending') {
+      // A quick tap: place it now (unless the touch was cancelled).
+      if (cancelled) this.clearPending();
+      else this.startPaint();
+    }
     if (this.mode === 'gesture') {
       if (this.pointers.size === 0) this.mode = null;
       return;

@@ -400,3 +400,34 @@ button:disabled:hover { background: transparent; }
 #ch-next { border-color: var(--mint); color: var(--mint); margin-left: auto; }
 .ch-actions { flex-wrap: wrap; }
 @media (max-width: 420px) { .levels { grid-template-columns: 1fr; } }
+
+/* Collapsible level card (tap its title). */
+.ch-name { cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
+.ch-name::after { content: '▾'; color: var(--muted); font-size: 12px; margin-left: auto; }
+.challenge.collapsed .ch-name::after { content: '▸'; }
+.challenge.collapsed > :not(.ch-name):not(.ch-actions) { display: none; }
+.challenge.collapsed .ch-actions { margin-top: 6px; }
+.challenge.collapsed .ch-details { display: none; }
+
+/* Touch screens: comfortable tap targets. */
+@media (pointer: coarse) {
+  .bar button, .stepper button { min-height: 40px; min-width: 40px; }
+  .dlg button { min-height: 40px; }
+  .levels .level { height: 40px; }
+}
+
+/* Phones: the dock scrolls sideways and snaps to buttons. */
+@media (max-width: 760px) {
+  .tools { scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+  .tools button { scroll-snap-align: start; }
+  .overlays { max-height: calc(100% - 16px); overflow: auto; }
+  .challenge { padding: 10px 12px; }
+}
+
+/* Short screens (phones in landscape): squeeze the chrome. */
+@media (max-height: 520px) {
+  .bar { padding-top: 4px; padding-bottom: 4px; }
+  .tools button { min-height: 44px; }
+  .overlays { max-height: calc(100% - 16px); overflow: auto; }
+  .hint { display: none; }
+}

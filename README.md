@@ -15,6 +15,7 @@ requests.
 ```sh
 npm run serve      # python3 -m http.server 8080, then open http://localhost:8080
 npm test           # node:test suite for the simulation core
+npm run test:ui    # browser smoke test: phone layouts, touch, share links (needs Playwright)
 ```
 
 ES modules need an HTTP origin, so opening `index.html` from `file://` won't work.
@@ -76,7 +77,12 @@ per clock period).
 - **Board → Save on this device** keeps named boards in `localStorage`. The
   current board also autosaves after every change and comes back when you
   reload.
-- **Share** copies a link with the whole board in the URL fragment
+- **Share** copies a link with the whole circuit in the URL fragment: every
+  part with its settings and labels, the live state of anything that
+  remembers (flip-flops, latches, clock phases, delay pipelines, gate
+  outputs), and the tick speed. A shared counter resumes at the same count.
+  The autosave keeps the same live state, and it is also saved when the tab
+  is hidden. The link itself is
   (`#b=…`): JSON, compressed with deflate-raw and base64url-encoded. The
   4-bit adder fits in about 1.4k characters. The fragment never reaches a
   server. On load the board is read, autosaved and the hash dropped, so later
@@ -178,7 +184,7 @@ four gates people think in. Each gate is one cell with one tick of delay.
 | Hand: drag / tap | Pan / flip a toggle |
 | Right or middle drag | Pan |
 | Wheel, trackpad pinch | Zoom around the cursor. A two-finger trackpad scroll pans. |
-| Touch | One finger uses the tool; two fingers pan and pinch-zoom |
+| Touch | One finger uses the tool; two fingers pan and pinch-zoom. A touch waits about 0.1 s (or a small drag) before painting, so starting a pinch never drops a part, and a stroke started just before a second finger lands is undone. |
 | `Space` / `.` | Play-pause / single step |
 | `F` | Fit the board to the screen |
 
@@ -240,6 +246,12 @@ The core is pure and DOM-free, so `node:test` drives it directly.
   with a small gap. All of it is drawn in code, so there are no image assets.
 - **Tools**. On desktop the tools sit in a column on the left. On phones they
   move to a dock along the bottom that scrolls sideways.
+- **Phones**. Tap targets are at least 40 px on touch screens. The level card
+  folds to its title on small screens. Landscape squeezes the top bar.
+  `test/ui/smoke.cjs` checks four sizes (desktop, 360×640, iPhone 13, 844×390
+  landscape): no sideways scroll, a one-row top bar, an on-screen dock, the
+  dialog fits, and the board stays visible. It also drives real multi-touch
+  events and a share round trip.
 - **Mobile**. The tools move to a bottom dock and the canvas uses
   `touch-action: none`. The board supports two-finger pan and pinch.
 
@@ -266,6 +278,8 @@ test/adder.test.js   half/full adder tables, all 256 4-bit sums, ripple timing
 test/serialize.test.js codes, round trips, share strings, bad input
 test/sequential.test.js latch, flip-flop edges, register, counter
 test/bus.test.js     bus values, join/split timing, kinds never mix, counter on a display
+test/share.test.js   every part, example and level survives a link; state resumes
+test/ui/smoke.cjs    browser: layouts, touch, share (npm run test:ui)
 test/history.test.js undo/redo, branch drop, toggle-only edits, cap
 test/challenges.test.js starters fail, references pass, near-misses fail
 test/campaign.test.js every level: starter fails, reference solution passes

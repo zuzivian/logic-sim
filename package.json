@@ -6,6 +6,7 @@
   "description": "A browser sandbox for building logic circuits on a grid.",
   "scripts": {
     "test": "node --test test/*.test.js",
+    "test:ui": "node test/ui/smoke.cjs",
     "serve": "python3 -m http.server 8080"
   },
   "license": "MIT"

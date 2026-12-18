@@ -1,0 +1,162 @@
+// Browser smoke test: layout on desktop and phones, real touch input, and
+// share links. Needs Playwright with Chromium (not a project dependency):
+//   npm run test:ui
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium, devices } = require('playwright');
+
+const ROOT = path.resolve(__dirname, '../..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const file = path.join(ROOT, url.pathname === '/' ? 'index.html' : url.pathname);
+  if (!file.startsWith(ROOT) || !fs.existsSync(file)) return res.writeHead(404).end();
+  res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+});
+
+let failures = 0;
+const check = (ok, what) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
+  if (!ok) failures++;
+};
+
+const VIEWPORTS = [
+  { name: 'desktop 1280×760', opts: { viewport: { width: 1280, height: 760 } } },
+  { name: 'phone 360×640', opts: { viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } },
+  { name: 'iPhone 13', opts: { ...devices['iPhone 13'] } },
+  { name: 'phone landscape 844×390', opts: { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } },
+];
+
+async function open(browser, base, opts) {
+  const ctx = await browser.newContext({ ...opts, permissions: ['clipboard-read', 'clipboard-write'] });
+  await ctx.addInitScript(() => localStorage.setItem('sparkloom.tour.v1', '1'));
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  page.on('dialog', (d) => d.accept());
+  await page.goto(base);
+  await page.waitForTimeout(400);
+  return { ctx, page, errors };
+}
+
+const cellPos = (page, x, y) =>
+  page.evaluate(([x, y]) => {
+    const v = window.sparkloom.view;
+    const r = v.canvas.getBoundingClientRect();
+    return [r.left + (x + 0.5) * v.cs + v.ox, r.top + (y + 0.5) * v.cs + v.oy];
+  }, [x, y]);
+
+// Real touch events through the DevTools protocol (supports several fingers).
+async function touch(page, cdp, frames) {
+  const types = ['touchStart', ...Array(frames.length - 2).fill('touchMove'), 'touchEnd'];
+  for (let i = 0; i < frames.length; i++) {
+    const points = types[i] === 'touchEnd' ? [] : frames[i].map(([x, y], id) => ({ x, y, id }));
+    await cdp.send('Input.dispatchTouchEvent', { type: types[i], touchPoints: points });
+    await page.waitForTimeout(i === 0 ? 30 : 16);
+  }
+}
+
+(async () => {
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://localhost:${server.address().port}/`;
+  const browser = await chromium.launch();
+
+  for (const vp of VIEWPORTS) {
+    const { ctx, page, errors } = await open(browser, base, vp.opts);
+    const m = await page.evaluate(() => {
+      const rect = (s) => document.querySelector(s).getBoundingClientRect();
+      return {
+        overflow: document.documentElement.scrollWidth > innerWidth,
+        bar: rect('.bar').height,
+        canvas: rect('#board').height,
+        dock: rect('.tools'),
+        vh: innerHeight,
+        vw: innerWidth,
+      };
+    });
+    check(!m.overflow, `${vp.name}: no sideways page scroll`);
+    check(m.bar <= 64, `${vp.name}: top bar is one row (${Math.round(m.bar)}px)`);
+    check(m.canvas >= 180, `${vp.name}: board gets room (${Math.round(m.canvas)}px tall)`);
+    check(m.dock.bottom <= m.vh + 1 && m.dock.right <= m.vw + 1, `${vp.name}: parts dock is on screen`);
+    await page.click('#board-btn');
+    const dlg = await page.evaluate(() => document.querySelector('dialog').getBoundingClientRect());
+    check(dlg.left >= 0 && dlg.right <= m.vw && dlg.top >= 0 && dlg.bottom <= m.vh, `${vp.name}: Board dialog fits`);
+    await page.click('.level >> nth=14');
+    await page.waitForTimeout(200);
+    const card = await page.evaluate(() => document.getElementById('challenge').getBoundingClientRect());
+    check(card.height < m.canvas * 0.75, `${vp.name}: level card leaves the board visible`);
+    check(errors.length === 0, `${vp.name}: no console errors ${errors.join(' ')}`);
+    await ctx.close();
+  }
+
+  // Touch input on a phone.
+  {
+    const { ctx, page, errors } = await open(browser, base, VIEWPORTS[2].opts);
+    const cdp = await ctx.newCDPSession(page);
+    await page.click('#board-btn');
+    await page.click('text=Clear board');
+    await page.waitForTimeout(200);
+    const count = () => page.evaluate(() => window.sparkloom.grid.cells.size);
+    await page.tap('[data-tool="trace"]');
+    const a = await cellPos(page, 0, 0);
+    await touch(page, cdp, [[a], [a]]);
+    await page.waitForTimeout(250);
+    check((await count()) === 1, 'touch: a tap places one trace');
+    const b = await cellPos(page, 0, 2), c = await cellPos(page, 4, 2);
+    const steps = Array.from({ length: 8 }, (_, i) => [[b[0] + ((c[0] - b[0]) * i) / 7, b[1]]]);
+    await touch(page, cdp, [steps[0], ...steps, steps[7]]);
+    await page.waitForTimeout(200);
+    check((await count()) === 6, `touch: a drag paints a line (${await count()} cells)`);
+    const z0 = await page.evaluate(() => window.sparkloom.view.zoom);
+    const p = await cellPos(page, 2, 6), q = await cellPos(page, 3, 6);
+    const pinch = Array.from({ length: 8 }, (_, i) => [[p[0] - i * 12, p[1]], [q[0] + i * 12, q[1]]]);
+    await touch(page, cdp, [pinch[0], ...pinch, pinch[7]]);
+    await page.waitForTimeout(200);
+    const z1 = await page.evaluate(() => window.sparkloom.view.zoom);
+    check(z1 > z0 * 1.2, `touch: two-finger pinch zooms (${z0.toFixed(2)} → ${z1.toFixed(2)})`);
+    check((await count()) === 6, 'touch: a pinch places nothing');
+    await page.evaluate(() => { const v = window.sparkloom.view; v.zoom = 1; v.ox = 40; v.oy = 40; });
+    await page.tap('[data-tool="switch"]');
+    const s = await cellPos(page, 0, 4);
+    await touch(page, cdp, [[s], [s]]);
+    await page.waitForTimeout(200);
+    await page.tap('[data-tool="hand"]');
+    await touch(page, cdp, [[s], [s]]);
+    await page.waitForTimeout(200);
+    check(await page.evaluate(() => window.sparkloom.grid.get(0, 4).on === true), 'touch: Hand tap flips a toggle');
+    check(errors.length === 0, `touch: no console errors ${errors.join(' ')}`);
+    await ctx.close();
+  }
+
+  // Share link: a running counter resumes in a fresh browser.
+  {
+    const { ctx, page } = await open(browser, base, VIEWPORTS[0].opts);
+    await page.click('#board-btn');
+    await page.click('#examples >> text=Counter on a display');
+    await page.fill('#speed', '7');
+    await page.dispatchEvent('#speed', 'input');
+    await page.waitForTimeout(2500);
+    await page.click('#step'); // pause so the state holds still
+    const value = await page.evaluate(() => window.sparkloom.engine.compAt(13, 3).value);
+    await page.click('#share');
+    await page.waitForTimeout(300);
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    check(/#b=1[A-Za-z0-9_-]+$/.test(link), `share: link made (${link.length} chars)`);
+    const other = await open(browser, link, VIEWPORTS[0].opts);
+    await other.page.click('#play'); // pause right away
+    const v2 = await other.page.evaluate(() => window.sparkloom.engine.compAt(13, 3).value);
+    const tps = await other.page.evaluate(() => window.sparkloom.app.tps);
+    check(Math.abs(v2 - value) <= 1, `share: counter resumes at ${value} (got ${v2})`);
+    check(tps === 7, 'share: tick speed travels with the link');
+    await other.ctx.close();
+    await ctx.close();
+  }
+
+  await browser.close();
+  server.close();
+  console.log(failures ? `\n${failures} failed` : '\nall passed');
+  process.exit(failures ? 1 : 0);
+})();
