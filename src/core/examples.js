@@ -212,6 +212,102 @@ export function halfAdder() {
   };
 }
 
+// Memory parts: an SR latch and a D flip-flop, each with toggles and lamps.
+export function memory() {
+  const grid = new Grid();
+  const p = painter(grid);
+  const E = 0;
+  // SR latch facing east at (4,1): S from the north toggle, R from the south.
+  p.put(4, 1, { type: 'latch', dir: E });
+  p.put(4, -1, SW()); p.put(4, 0, T());
+  p.put(4, 3, SW()); p.put(4, 2, T());
+  p.hline(5, 6, 1); p.put(7, 1, LAMP());
+  p.hline(2, 3, 1); p.put(1, 1, LAMP());
+  p.label(5, -1, 'S'); p.label(5, 3, 'R');
+  p.label(7, 2, 'Q', 'center'); p.label(1, 2, 'Q̄', 'center');
+  p.label(0, -4, 'SR latch · S sets, R resets, otherwise it remembers');
+  // D flip-flop facing east at (15,1): D from the west, clock from the north.
+  p.put(15, 1, { type: 'dff', dir: E });
+  p.put(13, 1, SW()); p.put(14, 1, T());
+  p.put(15, -1, SW()); p.put(15, 0, T());
+  p.hline(16, 17, 1); p.put(18, 1, LAMP());
+  p.put(15, 2, T()); p.put(15, 3, LAMP());
+  p.label(12, 2, 'D', 'center'); p.label(16, -1, 'clock');
+  p.label(18, 2, 'Q', 'center'); p.label(16, 3, 'Q̄');
+  p.label(12, -4, 'D flip-flop · Q copies D when the clock goes on');
+  return {
+    grid,
+    meta: {
+      title: 'Memory parts',
+      readouts: [
+        { label: 'S R', cells: [[4, -1], [4, 3]] },
+        { label: 'Latch Q', cells: [[7, 1]], result: true },
+        { label: 'D clk', cells: [[13, 1], [15, -1]] },
+        { label: 'Flip-flop Q', cells: [[18, 1]], result: true },
+      ],
+    },
+  };
+}
+
+// 4-bit register: four D flip-flops on one clock line. Set D, then flip
+// "load" on to copy all four bits at once; they hold until the next load.
+export function register4() {
+  const grid = new Grid();
+  const p = painter(grid);
+  const io = { d: [], q: [], load: [0, -4] };
+  p.put(0, -4, SW());
+  p.vline(0, -3, 10); // clock spine
+  for (let i = 0; i < 4; i++) {
+    const y = 4 * i; // most significant bit on top
+    p.put(2, y, SW()); p.put(3, y, T());
+    p.put(4, y, { type: 'dff', dir: 0 });
+    p.put(5, y, T()); p.put(6, y, LAMP());
+    p.hline(1, 4, y - 2); p.put(4, y - 1, T()); // clock into the north side
+    p.label(8, y, String(8 >> i));
+    io.d.push([2, y]);
+    io.q.push([6, y]);
+  }
+  p.label(1, -4, 'load');
+  p.label(2, -7, '4-bit register · set D, flip load on to store');
+  return {
+    grid,
+    meta: {
+      title: '4-bit register',
+      readouts: [
+        { label: 'D', cells: io.d },
+        { label: 'Stored', cells: io.q, result: true },
+      ],
+    },
+    io,
+  };
+}
+
+// 4-bit ripple counter: each flip-flop feeds its not-Q back to D (so it
+// flips on every clock edge) and clocks the next bit on its way down.
+export function counter4(period = 8) {
+  const grid = new Grid();
+  const p = painter(grid);
+  const x0 = 10;
+  const io = { q: [], clock: [x0 + 2, 0] };
+  p.put(x0 + 2, 0, { type: 'clock', period });
+  p.put(x0 + 1, 0, T());
+  for (let i = 0; i < 4; i++) {
+    const x = x0 - 3 * i; // bit 0 on the right
+    p.put(x, 0, { type: 'dff', dir: 1 }); // faces south: D north, clock east, not-Q west
+    p.put(x - 1, 0, T()); p.put(x - 1, -1, T()); p.put(x, -1, T()); // not-Q back to D
+    if (i < 3) p.put(x - 2, 0, T()); // ...and on to the next bit's clock
+    p.put(x, 1, T()); p.put(x, 2, LAMP());
+    p.label(x, 3, String(1 << i), 'center');
+    io.q.unshift([x, 2]);
+  }
+  p.label(x0 - 10, -4, '4-bit counter · each bit flips when the one to its right turns off');
+  return {
+    grid,
+    meta: { title: '4-bit counter', readouts: [{ label: 'Count', cells: io.q, result: true }] },
+    io,
+  };
+}
+
 const GALLERY = `
 .o==.......o==.......o==................
 ...=.........=.........=................
@@ -248,4 +344,7 @@ export const EXAMPLES = [
   { id: 'half-adder', name: 'Half adder', build: halfAdder },
   { id: 'full-adder', name: 'Full adder', build: fullAdder },
   { id: 'adder4', name: '4-bit adder', build: adder4 },
+  { id: 'memory', name: 'Latch & flip-flop', build: memory },
+  { id: 'register', name: '4-bit register', build: register4 },
+  { id: 'counter', name: '4-bit counter', build: () => counter4() },
 ];

@@ -40,7 +40,29 @@ There's no build step and no dependencies.
 | **NOT / AND / OR / XOR** | Gates. Each faces a direction and outputs from the front. |
 | **Delay** | Repeats its back input after *N* ticks (1–16). |
 | **Clock** | Drives all four sides. High for the first half of each period (2–64 ticks). |
+| **SR latch** | S on its left sets it, R on its right resets it (R wins if both). Q comes out the front and Q̄ out the back. |
+| **D flip-flop** | On a rising clock edge (left side), Q takes D (back). Q comes out the front and Q̄ out the right. |
 | **Label** | Text on the board. It connects to nothing. |
+
+### Clock-edge rules
+
+Every part answers one tick after its inputs change, and memory parts follow
+the same rule:
+
+- A flip-flop compares its clock input with the value it saw on the previous
+  tick. Low then high is an edge, and only then does Q take D.
+- D and the clock are read at the same moment, so a D that changes in the
+  same tick as the edge is captured.
+- Holding the clock high, or letting it fall, changes nothing.
+- A flip-flop powers up at 0. Its first look at the clock only sets the
+  baseline, so a clock that is already high when the part is placed is not
+  an edge.
+- The latch is level-triggered: S or R act whenever they're on.
+
+`test/sequential.test.js` pins all of this down. It also covers the
+**4-bit register** example (four flip-flops on one load line) and the
+**4-bit counter** example (a ripple counter that wraps from 15 to 0, one step
+per clock period).
 
 ## Examples, saving and sharing
 
@@ -120,7 +142,8 @@ four gates people think in. Each gate is one cell with one tick of delay.
 | Input | Action |
 | --- | --- |
 | `H` `T` `B` `S` `G` `L` | Hand · Trace · Bridge · Spring · Toggle · Lamp |
-| `N` `A` `O` `X` `D` `C` `K` `E` | NOT · AND · OR · XOR · Delay · Clock · Label · Erase |
+| `N` `A` `O` `X` `D` `C` | NOT · AND · OR · XOR · Delay · Clock |
+| `J` `P` `K` `E` | SR latch · D flip-flop · Label · Erase |
 | `R` | Rotate the selected part or the part under the cursor. Otherwise it sets the facing for the next part placed. |
 | Ctrl/⌘+Z · Shift+Ctrl/⌘+Z | Undo · redo |
 | `[` / `]` | Lower or raise the selected part's delay or period, or the default for the next part placed |
@@ -215,6 +238,7 @@ test/engine.test.js  propagation, OR-ing, tick ordering, determinism
 test/gates.test.js   truth tables, facing, delay, clock, bridge, feedback loops
 test/adder.test.js   half/full adder tables, all 256 4-bit sums, ripple timing
 test/serialize.test.js codes, round trips, share strings, bad input
+test/sequential.test.js latch, flip-flop edges, register, counter
 test/history.test.js undo/redo, branch drop, toggle-only edits, cap
 test/challenges.test.js starters fail, references pass, near-misses fail
 ```
