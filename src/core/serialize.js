@@ -6,6 +6,8 @@
 //   g0 / g1   toggle off / on
 //   n<d> a<d> o<d> x<d>   NOT / AND / OR / XOR facing d (0 E, 1 S, 2 W, 3 N)
 //   q<d> f<d>             SR latch / D flip-flop facing d
+//   u  bus    7  7-segment display
+//   i<d>.<k> / y<d>.<k>   join / split facing d, bus bit k
 //   d<d>.<n>  delay facing d, n ticks
 //   c<p>      clock with period p
 //   L<align>:<text>   label (align: '' left, 'c' centre)
@@ -14,7 +16,7 @@
 // when the runtime has no CompressionStream.
 import { Grid } from './grid.js';
 import { parseKey } from './grid.js';
-import { TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, clampInt } from './engine.js';
+import { TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, BUS_BITS, clampInt } from './engine.js';
 
 const GATE_CODE = { not: 'n', and: 'a', or: 'o', xor: 'x', latch: 'q', dff: 'f' };
 const CODE_GATE = { n: 'not', a: 'and', o: 'or', x: 'xor', q: 'latch', f: 'dff' };
@@ -27,6 +29,10 @@ export function encodeCell(c) {
     case 'lamp': return 'l';
     case 'switch': return c.on ? 'g1' : 'g0';
     case 'delay': return `d${c.dir & 3}.${c.delay ?? 2}`;
+    case 'bus': return 'u';
+    case 'display': return '7';
+    case 'join': return `i${c.dir & 3}.${c.bit ?? 0}`;
+    case 'split': return `y${c.dir & 3}.${c.bit ?? 0}`;
     case 'clock': return `c${c.period ?? 8}`;
     case 'label': return `L${c.align === 'center' ? 'c' : ''}:${c.text ?? ''}`;
     default:
@@ -49,6 +55,11 @@ export function decodeCell(code) {
     case 'l': return { type: 'lamp' };
     case 'g': return { type: 'switch', on: rest === '1' };
     case 'd': return { type: 'delay', dir: dir(), delay: clampInt(rest.split('.')[1] ?? 2, 1, DELAY_MAX) };
+    case 'u': return { type: 'bus' };
+    case '7': return { type: 'display' };
+    case 'i':
+    case 'y':
+      return { type: head === 'i' ? 'join' : 'split', dir: dir(), bit: clampInt(rest.split('.')[1] ?? 0, 0, BUS_BITS - 1) };
     case 'c': return { type: 'clock', period: clampInt(rest || 8, PERIOD_MIN, PERIOD_MAX) };
     case 'L': {
       const i = rest.indexOf(':');

@@ -27,6 +27,7 @@ export const opp = (d) => (d + 2) & 3;
 const ALL_OUT = Object.freeze(['out', 'out', 'out', 'out']);
 const ALL_IN = Object.freeze(['in', 'in', 'in', 'in']);
 const NO_PORTS = Object.freeze(['none', 'none', 'none', 'none']);
+const ALL_BUS_IN = Object.freeze(['bin', 'bin', 'bin', 'bin']);
 
 // Ports for a part facing `dir`: output at the front, inputs on the listed
 // sides (relative: 'back', 'left', 'right'), nothing elsewhere.
@@ -135,6 +136,24 @@ export const TYPES = {
     },
     drive: (c, st, d) => (d === side(c, 'front') ? st.q | 0 : st.q ? 0 : 1),
   },
+  // Bus: a wire that carries a number (up to 8 bits). Only joins other bus
+  // cells and bus ports.
+  bus: { wire: true, bus: true },
+  // Join: puts its bit input (front) onto bit `bit` of the bus at its back.
+  join: {
+    ports: (c) => rel(c.dir, { front: 'in', back: 'bout' }),
+    directional: true,
+    step: (c, ins) => (ins[side(c, 'front')] ? 1 << clampInt(c.bit ?? 0, 0, BUS_BITS - 1) : 0),
+  },
+  // Split: reads bit `bit` of the bus at its back and drives it out the front.
+  split: {
+    ports: (c) => rel(c.dir, { front: 'out', back: 'bin' }),
+    directional: true,
+    step: (c, ins) => ((ins[side(c, 'back')] | 0) >> clampInt(c.bit ?? 0, 0, BUS_BITS - 1)) & 1,
+  },
+  // 7-segment display: reads a bus on any side and shows the low 4 bits as
+  // a hex digit. Like a lamp, it shows its input straight away.
+  display: { ports: () => ALL_BUS_IN, reader: true },
   // Clock: drives all four sides. High for the first ceil(period/2) ticks of
   // each period, low for the rest.
   clock: {
@@ -151,6 +170,15 @@ export function clampInt(v, lo, hi) {
   v = Math.round(Number(v));
   return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo;
 }
+
+// Signal kinds. Plain traces carry one bit; buses carry up to 8 bits as a
+// number. A port or wire only ever joins others of its own kind.
+const BUS_ROLES = new Set(['bin', 'bout']);
+const roleKind = (role) => (BUS_ROLES.has(role) ? 'bus' : 'bit');
+const wireKind = (cell) => (TYPES[cell.type].bus ? 'bus' : 'bit');
+const isInput = (role) => role === 'in' || role === 'bin';
+const isOutput = (role) => role === 'out' || role === 'bout';
+export const BUS_BITS = 8;
 
 // Node id for the side `d` of a wire cell. A bridge carries two independent
 // nets: east-west and north-south.
@@ -220,9 +248,11 @@ export class Engine {
           const nk = key(x + DIRS[d][0], y + DIRS[d][1]);
           const n = cells.get(nk);
           if (!n) continue;
+          const role = TYPES[n.type].wire ? null : portAt(n, opp(d));
           if (TYPES[n.type].wire) {
+            if (wireKind(n) !== wireKind(c)) continue;
             union(a, node(wireNode(nk, n, opp(d))));
-          } else if (portAt(n, opp(d)) !== 'none') {
+          } else if (role !== 'none' && roleKind(role) === wireKind(c)) {
             union(a, node(`${nk}:${opp(d)}`));
           } else continue;
           conns.set(id, conns.get(id) | (1 << d));
@@ -234,7 +264,8 @@ export class Engine {
           const pa = node(`${k}:${d}`);
           const nk = key(x + DIRS[d][0], y + DIRS[d][1]);
           const n = cells.get(nk);
-          if (n && !TYPES[n.type].wire && portAt(n, opp(d)) !== 'none') {
+          const theirs = n && !TYPES[n.type].wire ? portAt(n, opp(d)) : 'none';
+          if (theirs !== 'none' && roleKind(theirs) === roleKind(ports[d])) {
             union(pa, node(`${nk}:${opp(d)}`));
           }
         }
@@ -262,8 +293,8 @@ export class Engine {
         const k = id.slice(0, colon);
         const d = Number(id.slice(colon + 1));
         const role = portAt(cells.get(k), d);
-        if (role === 'out') nets[n].drivers.push([k, d]);
-        else if (role === 'in') nets[n].readers.push([k, d]);
+        if (isOutput(role)) nets[n].drivers.push([k, d]);
+        else if (isInput(role)) nets[n].readers.push([k, d]);
         portNet.set(id, n);
       }
     }
@@ -375,7 +406,8 @@ export class Engine {
       net.value = v;
     }
     for (const w of this.wires.values()) {
-      const v = this.nets[w.net].value;
+      w.value = this.nets[w.net].value;
+      const v = w.value ? 1 : 0; // waves show on/off; buses keep their number in value
       if (w.lit === null) {
         // Newly placed: show its state immediately, no wave.
         w.lit = v;
@@ -389,16 +421,18 @@ export class Engine {
       if (!TYPES[c.type].reader) continue;
       let v = 0;
       let via = -1;
+      let value = 0;
       for (let d = 0; d < 4; d++) {
         const n = this.portNet.get(`${k}:${d}`);
         if (n === undefined) continue;
         if (via < 0 && this.nets[n].wires.length) via = d;
         if (this.nets[n].value) {
+          if (!v) via = d;
           v = 1;
-          via = d;
-          break;
+          value |= this.nets[n].value;
         }
       }
+      st.value = value; // lamps: 0/1; displays: the bus number
       if (st.lit === null) {
         st.lit = v;
       } else if (st.lit !== v) {
@@ -416,7 +450,7 @@ export class Engine {
     const ports = TYPES[cell.type].ports(cell);
     const ins = [null, null, null, null];
     for (let d = 0; d < 4; d++) {
-      if (ports[d] !== 'in') continue;
+      if (!isInput(ports[d])) continue;
       const net = this.nets[this.portNet.get(`${k}:${d}`)];
       if (net.wires.length + net.drivers.length + net.readers.length > 1) ins[d] = net.value;
     }

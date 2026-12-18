@@ -142,7 +142,7 @@ kbd {
   flex: none;
 }
 .tools button[aria-pressed="true"] { color: var(--text); box-shadow: inset 3px 0 0 var(--amber); }
-.tools button:has(.glyph) .label { display: none; }
+.tools button:has(.glyph:not(.bus):not(.seg)) .label { display: none; }
 .tools kbd { position: absolute; top: 3px; right: 3px; border: 0; padding: 0; font-size: 9px; opacity: 0.7; }
 .glyph { font: 700 12px/18px ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.02em; min-height: 18px; padding: 2px 0; }
 .glyph.not { color: #ff8fa3; }
@@ -151,6 +151,10 @@ kbd {
 .glyph.xor { color: #7fe0ff; }
 .glyph.latch { color: #ffc46b; }
 .glyph.dff { color: #f0a6ff; }
+.glyph.bus { color: #5fe0cf; }
+.glyph.seg { color: #ff9d5c; font-family: ui-monospace, monospace; font-size: 15px; }
+button svg .teal-wide { stroke: #2f4a52; stroke-width: 7; }
+button svg .teal-core { stroke: #5fe0cf; stroke-width: 2.5; }
 button svg .green { stroke: #9be37a; }
 button svg .green-fill { fill: #9be37a; stroke: none; }
 button svg .fill-dim { fill: #58607a; stroke: none; }

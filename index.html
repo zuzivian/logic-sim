@@ -130,6 +130,23 @@
         <span class="label">Flip-flop</span><kbd>P</kbd>
       </button>
       <hr>
+      <button data-tool="bus" title="Bus: a wire that carries a number; only joins buses and bus ports (U)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18" class="teal-wide"/><path d="M3 12h18" class="teal-core"/></svg>
+        <span class="label">Bus</span><kbd>U</kbd>
+      </button>
+      <button data-tool="join" title="Join: puts its front bit onto one bit of the bus at its back (I)">
+        <span class="glyph bus">→b</span>
+        <span class="label">Join</span><kbd>I</kbd>
+      </button>
+      <button data-tool="split" title="Split: takes one bit off the bus at its back, out the front (Y)">
+        <span class="glyph bus">b→</span>
+        <span class="label">Split</span><kbd>Y</kbd>
+      </button>
+      <button data-tool="display" title="Display: shows the bus it touches as a hex digit (7)">
+        <span class="glyph seg">8</span>
+        <span class="label">Display</span><kbd>7</kbd>
+      </button>
+      <hr>
       <button data-tool="label" title="Label: tap to write a note on the board (K)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M12 6v13M9 19h6"/></svg>
         <span class="label">Label</span><kbd>K</kbd>

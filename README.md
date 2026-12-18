@@ -42,6 +42,10 @@ There's no build step and no dependencies.
 | **Clock** | Drives all four sides. High for the first half of each period (2–64 ticks). |
 | **SR latch** | S on its left sets it, R on its right resets it (R wins if both). Q comes out the front and Q̄ out the back. |
 | **D flip-flop** | On a rising clock edge (left side), Q takes D (back). Q comes out the front and Q̄ out the right. |
+| **Bus** | A wire that carries a number (up to 8 bits). It only joins other buses and bus ports, never plain traces. |
+| **Join** | Puts the bit at its front onto one chosen bit of the bus at its back. Takes one tick. |
+| **Split** | Takes one chosen bit off the bus at its back and drives it out the front. Takes one tick. |
+| **Display** | A 7-segment digit that shows the low 4 bits of any bus it touches, in hex (0–F). It updates straight away, like a lamp. |
 | **Label** | Text on the board. It connects to nothing. |
 
 ### Clock-edge rules
@@ -143,7 +147,9 @@ four gates people think in. Each gate is one cell with one tick of delay.
 | --- | --- |
 | `H` `T` `B` `S` `G` `L` | Hand · Trace · Bridge · Spring · Toggle · Lamp |
 | `N` `A` `O` `X` `D` `C` | NOT · AND · OR · XOR · Delay · Clock |
-| `J` `P` `K` `E` | SR latch · D flip-flop · Label · Erase |
+| `J` `P` | SR latch · D flip-flop |
+| `U` `I` `Y` `7` | Bus · Join · Split · Display (`[` `]` picks the bit for Join and Split) |
+| `K` `E` | Label · Erase |
 | `R` | Rotate the selected part or the part under the cursor. Otherwise it sets the facing for the next part placed. |
 | Ctrl/⌘+Z · Shift+Ctrl/⌘+Z | Undo · redo |
 | `[` / `]` | Lower or raise the selected part's delay or period, or the default for the next part placed |
@@ -239,6 +245,7 @@ test/gates.test.js   truth tables, facing, delay, clock, bridge, feedback loops
 test/adder.test.js   half/full adder tables, all 256 4-bit sums, ripple timing
 test/serialize.test.js codes, round trips, share strings, bad input
 test/sequential.test.js latch, flip-flop edges, register, counter
+test/bus.test.js     bus values, join/split timing, kinds never mix, counter on a display
 test/history.test.js undo/redo, branch drop, toggle-only edits, cap
 test/challenges.test.js starters fail, references pass, near-misses fail
 ```

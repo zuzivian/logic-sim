@@ -1,5 +1,5 @@
 import { Grid } from './core/grid.js';
-import { Engine, TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, clampInt } from './core/engine.js';
+import { Engine, TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, BUS_BITS, clampInt } from './core/engine.js';
 import { EXAMPLES } from './core/examples.js';
 import { boardToData, dataToBoard, packBoard, unpackBoard } from './core/serialize.js';
 import { View } from './ui/view.js';
@@ -10,15 +10,17 @@ import { CHALLENGES, challengeById } from './core/challenges.js';
 import { adderN } from './core/examples.js';
 import { Tour } from './ui/tour.js';
 
-const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'delay', 'clock', 'latch', 'dff', 'label']);
+const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'delay', 'clock', 'latch', 'dff', 'bus', 'join', 'split', 'display', 'label']);
 const NAMES = {
   trace: 'Trace', bridge: 'Bridge', source: 'Spring', switch: 'Toggle', lamp: 'Lamp',
-  not: 'NOT', and: 'AND', or: 'OR', xor: 'XOR', delay: 'Delay', clock: 'Clock', latch: 'SR latch', dff: 'D flip-flop', label: 'Label',
+  not: 'NOT', and: 'AND', or: 'OR', xor: 'XOR', delay: 'Delay', clock: 'Clock', latch: 'SR latch', dff: 'D flip-flop', bus: 'Bus', join: 'Join', split: 'Split', display: 'Display', label: 'Label',
 };
 // The one numeric setting a part has, if any.
 const SETTING = {
   delay: { prop: 'delay', label: 'Delay', min: 1, max: DELAY_MAX, def: 2 },
   clock: { prop: 'period', label: 'Period', min: PERIOD_MIN, max: PERIOD_MAX, def: 8 },
+  join: { prop: 'bit', label: 'Bit', min: 0, max: BUS_BITS - 1, def: 0, unit: '' },
+  split: { prop: 'bit', label: 'Bit', min: 0, max: BUS_BITS - 1, def: 0, unit: '' },
 };
 const editable = (type) => !!(TYPES[type] && (TYPES[type].directional || SETTING[type]));
 
@@ -43,7 +45,7 @@ const app = {
     this.events.dispatchEvent(new CustomEvent(name, { detail }));
   },
   // Settings for the next part placed.
-  defaults: { dir: 0, delay: 2, period: 8 },
+  defaults: { dir: 0, delay: 2, period: 8, bit: 0 },
 
   makeCell(tool) {
     const c = { type: tool };
@@ -266,6 +268,7 @@ const app = {
     if (s) {
       const v = t.cell ? t.cell[s.prop] ?? s.def : this.defaults[s.prop];
       document.getElementById('value-label').textContent = s.label;
+      document.querySelector('.insp-unit').textContent = s.unit ?? 'ticks';
       document.getElementById('value').textContent = String(v);
       document.getElementById('dec').disabled = v <= s.min;
       document.getElementById('inc').disabled = v >= s.max;
@@ -275,7 +278,7 @@ const app = {
   setTool(tool) {
     this.tool = tool;
     view.tool = tool;
-    view.ghost = { dir: this.defaults.dir, delay: this.defaults.delay, period: this.defaults.period };
+    view.ghost = { dir: this.defaults.dir, delay: this.defaults.delay, period: this.defaults.period, bit: this.defaults.bit };
     for (const b of document.querySelectorAll('[data-tool]')) {
       b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
     }
@@ -538,7 +541,7 @@ const readout = {
 
 const KEYS = {
   h: 'hand', t: 'trace', w: 'trace', b: 'bridge', s: 'source', g: 'switch', l: 'lamp',
-  n: 'not', a: 'and', o: 'or', x: 'xor', d: 'delay', c: 'clock', j: 'latch', p: 'dff', k: 'label', e: 'erase',
+  n: 'not', a: 'and', o: 'or', x: 'xor', d: 'delay', c: 'clock', j: 'latch', p: 'dff', u: 'bus', i: 'join', y: 'split', 7: 'display', k: 'label', e: 'erase',
 };
 window.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
