@@ -131,7 +131,7 @@ per clock period).
   when shared, so a friend can open your solution and press Check.
   `test/daily.test.js` covers determinism, a year of non-trivial puzzles,
   grading and scoring, and streaks across a year end.
-- **Campaign** (Board → Campaign): 15 levels in order, each graded by the
+- **Campaign** (Board → Campaign): 25 levels in two chapters, each graded by the
   engine. **Check** copies your board and runs the level's script from a
   fresh start, keeping state from step to step so memory levels can be graded.
   It lists failures first. A solved level earns a ★, kept in this browser, and
@@ -155,6 +155,24 @@ per clock period).
   | 13 | Four at once | A 4-bit register on a Load line |
   | 14 | Show a number | Toggles → bus → display, all 16 values |
   | 15 | Count to F | A 4-bit counter driving the display |
+  | **Chapter 2** | **Memory & buses** | |
+  | 16 | Echo | Q copies A three ticks later, with no delay part |
+  | 17 | Rising edge | A one-tick flash each time A turns on |
+  | 18 | Flip on press | A toggle flip-flop |
+  | 19 | Count the presses | A 2-bit ripple counter on a button |
+  | 20 | Bucket brigade | A 4-bit shift register |
+  | 21 | Two-slot memory | Write D into the slot W picks (a tiny register file) |
+  | 22 | Hold that number | Register → bus → display |
+  | 23 | Bit reverser | Splits and joins rewire a bus |
+  | 24 | Traffic light | A self-starting one-hot ring: red → green → amber |
+  | 25 | Up and down | A 4-bit up/down counter on the display |
+
+  Chapter 2 is graded by step scripts that keep state between steps. Levels
+  that run by themselves (the traffic light and the up/down counter) are
+  graded by watching them run, counting only values that hold long enough
+  to ignore ripple flicker. `test/chapter2.test.js` has a reference solution
+  for every level, plus near-misses that must fail: too few gates on Echo, a
+  plain wire, a one-stage shift register, a bare clock, an up-only counter.
 
   **Scores**: a solved level shows how many gates you used (wiring, toggles,
   lamps and labels are free) and how many ticks its outputs take to settle
@@ -303,7 +321,9 @@ src/core/examples.js gallery, half adder, full adder, 4-bit adder
 src/core/serialize.js board ⇄ data ⇄ share string
 src/core/history.js  undo/redo over board snapshots
 src/core/challenges.js grading helpers + three classic puzzles
-src/core/campaign.js 15 levels: starters, briefs, hints, graders
+src/core/grading.js  shared grading: starters, step scripts, part rules
+src/core/campaign.js chapter 1 (15 levels) and the level list
+src/core/chapter2.js chapter 2: memory and buses (10 levels)
 src/core/daily.js    puzzle of the day: seeded tables, par, grading, streaks
 src/core/custom.js   player-made levels: spec, recording, grading
 src/ui/maker.js      the level maker dialog

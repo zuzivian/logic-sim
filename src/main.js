@@ -6,7 +6,7 @@ import { View } from './ui/view.js';
 import { Input } from './ui/input.js';
 import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
-import { LEVELS, levelById } from './core/campaign.js';
+import { LEVELS, levelById, CHAPTERS } from './core/campaign.js';
 import { localDate, streak, logicCount } from './core/daily.js';
 import { customLevel } from './core/custom.js';
 import { Maker } from './ui/maker.js';
@@ -404,6 +404,14 @@ function renderChallenges() {
   const next = LEVELS.find((l) => !solved.has(l.id));
   document.getElementById('stars').textContent = `${LEVELS.filter((l) => solved.has(l.id)).length} / ${LEVELS.length} ★`;
   for (const ch of LEVELS) {
+    const chapter = CHAPTERS.find((c) => c.n === ch.chapter);
+    if (chapter && LEVELS.find((l) => l.chapter === ch.chapter) === ch) {
+      const done = LEVELS.filter((l) => l.chapter === ch.chapter && solved.has(l.id)).length;
+      const total = LEVELS.filter((l) => l.chapter === ch.chapter).length;
+      challengesBox.append(
+        Object.assign(document.createElement('h4'), { className: 'chapter', textContent: `Chapter ${chapter.n} · ${chapter.name} · ${done}/${total} ★` }),
+      );
+    }
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'level';
