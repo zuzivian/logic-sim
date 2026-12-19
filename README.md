@@ -15,6 +15,7 @@ requests.
 ```sh
 npm run serve      # python3 -m http.server 8080, then open http://localhost:8080
 npm test           # node:test suite for the simulation core
+npm run gallery    # regenerate gallery.json from src/core/gallery.js
 npm run test:ui    # browser smoke test: phone layouts, touch, share links (needs Playwright)
 ```
 
@@ -100,6 +101,12 @@ per clock period).
   themselves when you do the thing they ask, or you can skip any step or the
   whole tour. The **?** button replays it. A board opened from a share link
   doesn't start the tour.
+- **Gallery** (`gallery.html`, linked from Board → Examples): a static page
+  of curated circuits. Each card has a drawn preview and opens in the sandbox
+  as its own share link. The list lives in `gallery.json`, a static file
+  generated from `src/core/gallery.js` with `npm run gallery`.
+  `test/gallery.test.js` fails if the JSON drifts from the code. It also
+  checks that every link opens as a working board.
 - **Make a level** (Board → Make a level from this board):
   1. Build a working solution with toggles and lamps (or a display).
   2. Name the inputs and outputs.
@@ -327,6 +334,8 @@ src/core/chapter2.js chapter 2: memory and buses (10 levels)
 src/core/daily.js    puzzle of the day: seeded tables, par, grading, streaks
 src/core/custom.js   player-made levels: spec, recording, grading
 src/ui/maker.js      the level maker dialog
+src/core/gallery.js  curated circuits for the gallery
+gallery.html, src/gallery.js, gallery.json   the gallery page and its data
 src/ui/storage.js    guarded localStorage (autosave + named saves)
 src/ui/tour.js       first-run tour
 src/ui/view.js       canvas renderer

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Sparkloom gallery</title>
+  <meta name="description" content="Curated Sparkloom circuits to open, play with and remix.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312141c'/%3E%3Cpath d='M6 16h10v-8h10' stroke='%23ffb547' stroke-width='4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24' cy='22' r='4' fill='%236ff0c0'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    body { height: auto; min-height: 100dvh; overflow: auto; display: block; }
+    .g-wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
+    .g-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+    .g-head h1 { font-size: 22px; margin: 0; }
+    .g-head p { margin: 4px 0 0; color: var(--muted); }
+    .g-back { display: inline-flex; align-items: center; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); text-decoration: none; }
+    .g-back:hover { background: var(--panel-2); }
+    .g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+    .g-card { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; color: var(--text); text-decoration: none; }
+    .g-card:hover, .g-card:focus-visible { border-color: var(--amber); outline: none; }
+    .g-card canvas { width: 100%; aspect-ratio: 16 / 9; display: block; background: var(--bg); border-bottom: 1px solid var(--line); }
+    .g-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .g-body h2 { font-size: 15px; margin: 0; }
+    .g-body p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; flex: 1; }
+    .g-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+    .g-tags span { font-size: 11px; color: var(--mint); border: 1px solid #2f4a52; border-radius: 999px; padding: 1px 8px; }
+    .g-error { color: var(--rose); }
+  </style>
+</head>
+<body>
+  <div class="g-wrap">
+    <header class="g-head">
+      <div>
+        <h1>Sparkloom gallery</h1>
+        <p>Curated circuits to open, poke at and remix. Each one opens in the sandbox as its own share link.</p>
+      </div>
+      <a class="g-back" href="./">← Back to the sandbox</a>
+    </header>
+    <main id="gallery" class="g-grid" aria-live="polite"></main>
+  </div>
+  <script type="module" src="src/gallery.js"></script>
+</body>
+</html>
