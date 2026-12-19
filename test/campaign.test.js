@@ -53,18 +53,21 @@ const SOLUTIONS = {
   'counter-display': () => counterDisplay().grid,
 };
 
-test('there are 15 levels, numbered in order, each with a brief and a hint', () => {
-  assert.equal(LEVELS.length, 15);
+const CH1 = LEVELS.filter((l) => l.chapter === 1);
+
+test('chapter 1 has 15 levels, numbered in order, each with a brief and a hint', () => {
+  assert.equal(CH1.length, 15);
+  assert.equal(LEVELS.length, 25);
   LEVELS.forEach((l, i) => {
     assert.equal(l.number, i + 1);
     assert.ok(l.brief && l.hint && l.name, l.id);
   });
   assert.equal(LEVELS[0].id, 'wire');
-  assert.equal(LEVELS.at(-1).id, 'counter-display');
-  assert.equal(new Set(LEVELS.map((l) => l.id)).size, 15);
+  assert.equal(CH1.at(-1).id, 'counter-display');
+  assert.equal(new Set(LEVELS.map((l) => l.id)).size, 25);
 });
 
-for (const level of LEVELS) {
+for (const level of CH1) {
   test(`level ${level.number} (${level.id}): starter fails, a solution passes`, () => {
     const starter = level.check(level.build());
     assert.equal(starter.pass, false, 'starter must not be pre-solved');
@@ -127,5 +130,5 @@ test('levels report a tick score: how long the outputs take to settle', () => {
 });
 
 test('every campaign level has a "what you learned" line', () => {
-  for (const l of LEVELS) assert.ok(typeof l.learned === 'string' && l.learned.length > 20, l.id);
+  for (const l of CH1) assert.ok(typeof l.learned === 'string' && l.learned.length > 20, l.id);
 });

@@ -473,3 +473,6 @@ button.wide { width: 100%; justify-content: center; border-color: var(--line); }
 .mk-chip { display: inline-flex; align-items: center; gap: 2px; }
 .mk-keep { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: flex-start; }
 .mk-row .note { flex-basis: 100%; }
+
+.levels .chapter { grid-column: 1 / -1; margin: 8px 0 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.levels .chapter:first-child { margin-top: 0; }
