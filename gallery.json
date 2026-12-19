@@ -1,0 +1,77 @@
+{
+  "v": 1,
+  "items": [
+    {
+      "id": "adder4",
+      "title": "4-bit adder",
+      "blurb": "Flip A and B and watch the carry ripple left until the sum settles.",
+      "tags": [
+        "logic",
+        "arithmetic"
+      ],
+      "cells": 339,
+      "link": "#b=1VZfLbuQ2EEV_RdA2bED1oCj1zl7PHxhetG1NxkBPYvTIecDwd2WfLws43azD7C5L4rmsW7LR_Bj_GI-SxuftfP4xHh8eDp4OJY1fjn54et2Hy-vb23k7PJ8ul7-H08vLdhn-_Wf4en59G-6G028vw30a_jztz9-G_ds2XF-77hnO29d9fEwPOR1yGr88H5e6kqUtvS5N2lLr0r0tpS7rYbwe5u4G8jT-OjVMLCokFu7dIqeDpXFvO5quG5qu7zdd_bT63d826-1B-SmxbnWdugeV2h6YdQ_ceeBz9yCng-Ag3UmlM5Du1NLxpetAOnzsTVN7O5SHyqHmUKWqp6qWqK2hZEIKEhuBKUClIMEKXJ3CVuEqXOX8SgOKm8JVuMZ5Da51sVgYG1yDa3RhdGG4OVyH613ecB2uz2HscL3j0kWmi9y5JT6c-G4mJFWlqhbSqFpXnUM6Ve-qK7AU33oor-rp-nW12pz4I2pqCbWGkik2i1DFRmAKUClsAytwdULCVbhqQVCnipvCVbjGeQ2udbGQi8E1uDZDIBvDzeE6XOe8DtfhOuk4XO-4K3Mindylk-K_Y6gllEzIjCwhVZCGhGAQDAebsYXgEBwLX-EmbylWdTu2x4fYanOoEmqJ99aoyRRFEaqKxEcy78KXQnWhioVOSIl3FQs1qk6VZhQ3pQnFwujC6MKwMLow4jIsbKZKYkZDhpvThWPhdOF04Vg4XTiZORa-MkgyyzSkKcfIcww6x3gzQ81MMjPJzCQz48vMLDOozHQyI8mMJDOSzBwy4WcSz8ScyTaTbSbbTKCZFDPRZfLKhBTHSXP8q57TeJJrXq2YKc5RLBSXKK6hZKryL7n9lcxkO5PtTLYhZ7hSKC9dGRedKCsuiosa51BaUhyVnpROdIVsE_lIV-5i63IzXAwXmzmH0ZfhaLTltOLaTYTE3LsyLt6l57g4Lr5yjkxfGUdLJeZeYtiFuRYGWJhaYVKF6RTGUMi7EHIh2EKYhdQK8RQyKeRQ6L3QZJNTWtrBQmkoC-Whcqg5VIHSAdktbBf2CwDpCAty5UxwFa5CUAgKQSEYBKNX65qFa3ANgkNwCA7Bu7zo2OnY4TrcKa2kt9LlymlWdjV58CTTz7vdL_dXSl2eb5jQ9Tdr0_XnadP1l2jTUxK5Xhrntl24cVaCdDfOuS21caTdOB_T-H3bT-PxY9xf9_M2HsfrNfjnzXdM42U7vfz-vteb8sd4Pj1t5_E43o3d_bleUtv9tF1N26308fEzse2-31YvmO0-2a6P7bb4_201rm5jjapF1uJqUbWYal-X7cf7eR-P--V9-3z8_PwP"
+    },
+    {
+      "id": "counter-display",
+      "title": "Counter on a display",
+      "blurb": "Four flip-flops count in binary; a bus carries the count to a 7-segment digit.",
+      "tags": [
+        "memory",
+        "bus"
+      ],
+      "cells": 44,
+      "link": "#b=1bZI7bsMwDIavQnCmC8ly_Fq79gaBBzWWAwGKbcRygSLIubLnZEWslvTQ7ePr_0lBN_zCVhOeXAgLtsejoqwg_Gjfp3WM7grTCBZ6v8zBfsPzAcO0XmEIfs6GMM0LgYXPdQE79mChyhZ3vrgxQu_PPmJHLz1NuKEWNIKFYClYCTY7hZ2aIsW6inDQL8w5aZgKKR84WTJVUq452Yi4krrWkt6cTnXyl1tk_93O8gA5oTdvJvWmIE_tKdC_EylS6U5DuKbxP8qZDFPBdGAqmSqmmqkR5Z2JuGix0ZtPhV1HeHHRYnvD6GNw2OJ_PwXv9x8"
+    },
+    {
+      "id": "register",
+      "title": "4-bit register",
+      "blurb": "Set four bits, flip Load, and the register holds them until the next load.",
+      "tags": [
+        "memory"
+      ],
+      "cells": 61,
+      "link": "#b=1VZOxboMwFEV_xXqzkWxwHNdzRraOEQNpnAjJLRE4XSK-q3u_rLIh9zXb0cX3cbDNg77Ja0kfIcaZ_PFYy2ovqfWmOg1JTOE6zClM4vdHzCGJgxSXONxEHPuzGL9EGsWcxilQJ49KVkbSVWXWhVuf123PGklpw3pDzVgzNoyGUclKc6qRKgxQz5c3CE2mSwl3CG2mmMllar1bJ_FM9mM9tmM5dmuQ8WcadA2bGSw0bGZgZmBWts-sk3aYaWFmMd3CzGK4RWOPbI_MoevYzGGhYzMHMwczl83qddIbZmoFNc1nAmwYzQtqXluzjOZNzvjUQWwLbkIZW6-p6yR9htSTf1AaUgzk6fUak6Qp9OfxnvJdf1DsTyGSpwO9_AFqPbV1hza3rlskF97zpT__b9nSsqVlS8uWVn7jfI-JfJruYemW5Q8"
+    },
+    {
+      "id": "bus",
+      "title": "Bus & display",
+      "blurb": "Joins put bits on a bus, splits take them off, and a digit shows the number.",
+      "tags": [
+        "bus"
+      ],
+      "cells": 43,
+      "link": "#b=1VZJNbsIwEIWvYs2iq0mViQmhXnZXCakHQFkEMG2oIQjblRDKubrvyap0jAd237PmeX70rvANhhA21jkPZrUqCIs5wtK8Rq-e1Lb3J9dd1O-P2g_90atTDGrdB6-GowqfVq2jR-VPbnoK3ZedHg9q2O2gxRVhoRHchFqwFmwECYsKIaTaG9aCjSBhQQgX_axTOasqOVhRMrEqJ1ViiRD5hxtVmXSmWaY60zxTk2mR6UV-vmsiXUja0H-fhqcghJ5ua7BIW7BIS7Ao2SNnkivJkeRGGuGj5MKMtWAjSDhDWG7MgqtZzLieRcUOFgRti3CwoQNzhdAHZ8HAQ2AA4Wy77RDDlKoruG5tHRh4O8Jd2Ag1j8eT8VBtO6IY3mN4dBQ6pSklKaVomuhsfXQBTDhHO7bj-Ac"
+    },
+    {
+      "id": "memory",
+      "title": "Latch & flip-flop",
+      "blurb": "The two basic memory cells side by side: one level-triggered, one edge-triggered.",
+      "tags": [
+        "memory"
+      ],
+      "cells": 31,
+      "link": "#b=1ZVK9bsIwEH6V0w2dDgknASrPUacsJCPKENIDIgyhsSkDYus7de_ch6rsOE5Qt8933491d3f8RCkIa1ZKo9xs5jRLCDNZ5KAqUx_g5xsK0Gw0QQ4d96g1B-5ujWZoDHR84tOWO40lbUTkDVLYqeYy26n2Yj3WULeXhjWkcDvwGcyBoVZtfYR9yxrasxUnNBOE-7nFC4czWTjXxaQjlr7l9L1uTmg8MUAShMqiyCJXiwNKLPrwSUNxGdAqiIXT-OQkEIRT7YYPhfJqhK-jB0WEWS3Xv199dhRifMOPrn-lPiAanSa0hOJxRrGdQ-758RC37OsuriQ8salQ3tE0RjFKzNxiX8YFIWHH1Xt7NfYG7qiqLSuUWECOk9uw6-k_UJYPGmm933pKXZGwyR3rqzIoTXflqSKFWh2nfDvlYc_P5m_hip4C7HT_JZSPxx8"
+    },
+    {
+      "id": "blinkers",
+      "title": "Blinkers",
+      "blurb": "Four clocks, each twice as slow as the last: a binary light show with no logic at all.",
+      "tags": [
+        "clock"
+      ],
+      "cells": 33,
+      "link": "#b=1TdExbsMwDIXhqwicWcBmWMLQ2Dk3MDIYqoIYUeLCUpohyLm692SFKuTBE39w-Jb3oG_yPVOIKWXy49jx245p7z_SfD3HNbvfH3dcbqsLaQnnzC5O4eTKfQ7RTdnltNzrLafo0pQLHXjsuGMKUrOv-f8U1A6lqHeU1Uq1hlp7_xXXefl00mRhCtpkgSyQBbJAFsgCWTayNlmZwtBkhayQFbJCVsgKWTfy0GRjCr012kAbaANtoA20gbYNXb0D0yWWifyDylxSJE-v1ej5_AM"
+    },
+    {
+      "id": "parts",
+      "title": "Parts gallery",
+      "blurb": "Every gate with toggles to try, a clock, a delay and a bridge crossing.",
+      "tags": [
+        "logic"
+      ],
+      "cells": 78,
+      "link": "#b=1VZNNTsMwEIWvYs16iuKfNnV2SCxYRC1CLJCqLkISpVFNg1oLqKqeiz0nQ7bTmbD7Jn5-M_PkXOATColQt86doNhsMpwphLJ4qo7-JLrKufZ4Fr8_wlcfwg9d59qT-Or9TvhdKx6rQyP8MDjY4kZihtBlAVVAH0gTycm5ZIFkhZo6sELpiZvka5LPJZ0rhCoamIDx45xoEciN1xXCkIZhqWStZLGK4u80F4sVixWLtQyYltCKFFozRotDUrCHXjDmbIeaN9a8MX1Fw6EbisFw6GYSumEvw6GbSeiGWxie1yCUdbFav6Rk57G8Xz2M8aV6_TwGlMrXVEvMEeplGjCnAW9kiOZEC6I8UMzBBiqL2g31fuya02K4vO1lGNHeViHSRCZQk93p1NlSZ0ud7e2pRCeK0HKElrtahLfxAVl-QIQ545KMVRawLN6OfdO1aSqZxez0zPf1XjStq85jB5lxNymjxRbhvfUVFBfwvXctFPDvt4Xr9Q8"
+    }
+  ]
+}
