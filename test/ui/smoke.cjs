@@ -7,7 +7,7 @@ const path = require('node:path');
 const { chromium, devices } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '../..');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   const file = path.join(ROOT, url.pathname === '/' ? 'index.html' : url.pathname);
@@ -152,6 +152,93 @@ async function touch(page, cdp, frames) {
     check(Math.abs(v2 - value) <= 1, `share: counter resumes at ${value} (got ${v2})`);
     check(tps === 7, 'share: tick speed travels with the link');
     await other.ctx.close();
+    await ctx.close();
+  }
+
+  // First run: the intro goes from an empty board to a working AND gate, then level 1.
+  {
+    const ctx = await browser.newContext(VIEWPORTS[0].opts);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(base);
+    await page.waitForTimeout(400);
+    const stepText = () => page.textContent('#tour .tour-step');
+    check(!(await page.isHidden('#tour')) && /1 of 6/.test(await stepText()), 'intro: shows on first visit');
+    const t0 = Date.now();
+    await page.click('#tour .tour-next'); // Start: empty board
+    check(await page.evaluate(() => window.sparkloom.grid.cells.size === 0), 'intro: starts on an empty board');
+    const place = async (tool, cells) => {
+      await page.click(`[data-tool="${tool}"]`);
+      for (const [x, y] of cells) {
+        const [px, py] = await cellPos(page, x, y);
+        await page.mouse.click(px, py);
+      }
+      await page.waitForTimeout(1000); // the intro polls, then lingers a moment
+    };
+    await place('switch', [[-2, 0], [0, 2]]);
+    check(/3 of 6/.test(await stepText()), 'intro: two toggles advance it');
+    await place('and', [[0, 0]]);
+    await place('lamp', [[2, 0]]);
+    check(/5 of 6/.test(await stepText()), 'intro: gate and lamp advance it');
+    await place('trace', [[-1, 0], [0, 1], [1, 0]]);
+    check(/6 of 6/.test(await stepText()), 'intro: wiring an AND advances it');
+    await place('hand', [[-2, 0], [0, 2]]);
+    await page.waitForTimeout(1500);
+    check(/done/.test(await stepText()), `intro: lamp lights, done in ${((Date.now() - t0) / 1000).toFixed(1)}s of clicking`);
+    await page.click('#tour .tour-next'); // Start level 1
+    await page.waitForTimeout(200);
+    const meta = await page.evaluate(() => window.sparkloom.app.meta.challenge);
+    check(meta === 'wire' && (await page.isHidden('#tour')), 'intro: hands off to level 1');
+    check(errors.length === 0, 'intro: no console errors');
+    await ctx.close();
+  }
+
+  // Offline: after one visit the service worker serves the app and the gallery with no network.
+  {
+    const { ctx, page, errors } = await open(browser, base, VIEWPORTS[0].opts);
+    const version = await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      return (await caches.keys()).join(',');
+    });
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.waitForTimeout(600);
+    const booted = await page.evaluate(() => !!(window.sparkloom && window.sparkloom.engine));
+    check(/^sparkloom-[0-9a-f]{10}$/.test(version) && booted, `offline: app reloads with no network (${version})`);
+    await page.goto(base + 'gallery.html');
+    await page.waitForTimeout(600);
+    const cards = await page.evaluate(() => document.querySelectorAll('#gallery > *, .gallery-card, article').length);
+    check(cards > 0, `offline: gallery opens with no network (${cards} cards)`);
+    await ctx.setOffline(false);
+    check(errors.length === 0, 'offline: no console errors');
+    await ctx.close();
+  }
+
+  // Benchmark: a 200-gate board on a mid-range phone profile (Pixel 7, CPU slowed 4x)
+  // holds at least 30fps while it runs. The view lowers its resolution to get there.
+  {
+    const { ctx, page, errors } = await open(browser, base, { ...devices['Pixel 7'] });
+    await page.evaluate(async () => {
+      const ex = await import('/src/core/examples.js');
+      const ser = await import('/src/core/serialize.js');
+      const { grid, meta } = ex.stressBoard();
+      window.sparkloom.app.loadData(ser.boardToData(grid, meta));
+      window.sparkloom.app.setSpeed(20);
+    });
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await page.waitForTimeout(3500); // let the view settle on a resolution
+    const fps = await page.evaluate(() => new Promise((done) => {
+      let n = 0;
+      const t0 = performance.now();
+      const f = () => (++n, performance.now() - t0 < 3000 ? requestAnimationFrame(f) : done(n / 3));
+      requestAnimationFrame(f);
+    }));
+    const ticking = await page.evaluate(() => window.sparkloom.app.playing);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    check(fps >= 30 && ticking, `perf: 200 gates at ${fps.toFixed(1)}fps on Pixel 7 with 4x CPU slowdown`);
+    check(errors.length === 0, 'perf: no console errors');
     await ctx.close();
   }
 

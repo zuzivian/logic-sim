@@ -50,6 +50,8 @@ export const GATE_STYLE = {
   clock: { label: 'CLK', accent: '#9be37a', dim: '#4c6a40' },
 };
 
+const QUALITY_LEVELS = [1, 0.75, 0.5, 0.375];
+const BUSY_WIRES = 250; // above this many visible wires, draw simpler
 const MAX_STEP_MS = 45; // fastest a wave may crawl per cell
 const SPARK_SPEED = 2.2; // cells per second
 const SPARK_GAP = 0.9; // cells between sparks
@@ -72,13 +74,15 @@ export class View {
     this.tool = 'hand';
     this.ghost = {}; // placement settings for the ghost preview (dir, period, delay)
     this.selected = null;
+    this.sprites = new Map(); // look key -> offscreen canvas, for the current zoom
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.resize();
   }
 
   resize() {
     const r = this.canvas.getBoundingClientRect();
-    this.dpr = Math.min(window.devicePixelRatio || 1, 3);
+    // Beyond 2x costs fill rate for no visible gain; `quality` drops further when frames run slow.
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2) * (this.quality ?? 1);
     this.w = r.width;
     this.h = r.height;
     this.canvas.width = Math.round(r.width * this.dpr);
@@ -126,7 +130,27 @@ export class View {
     return (now - changeAt) / step - dist;
   }
 
+  // Adaptive resolution: if frames keep missing ~30fps, render fewer pixels; win them back when there's headroom.
+  pace(now) {
+    const dt = this.lastFrame ? Math.min(200, now - this.lastFrame) : 16;
+    this.lastFrame = now;
+    this.frameEma = (this.frameEma ?? 16) * 0.9 + dt * 0.1;
+    if (++this.paceFrames < 20) return;
+    const q = this.quality ?? 1;
+    const levels = QUALITY_LEVELS;
+    let i = levels.indexOf(q);
+    if (this.frameEma > 30 && i < levels.length - 1) i++;
+    else if (this.frameEma < 18 && i > 0 && now - (this.qualityAt || 0) > 4000) i--;
+    else return;
+    this.quality = levels[i];
+    this.qualityAt = now;
+    this.paceFrames = 0;
+    this.resize();
+  }
+
   render(now, windowMs) {
+    this.paceFrames = this.paceFrames || 0;
+    this.pace(now);
     const { ctx, engine } = this;
     const P = PALETTE;
     const cs = this.cs;
@@ -160,7 +184,14 @@ export class View {
     const over = layer();
     const busL = layer(); // buses draw as wider teal ribbons
     const sparkR = Math.max(1.2, cs * 0.06);
-    const gap = SPARK_GAP * cs;
+    // Busy boards skip the sparks and glow so big circuits stay smooth.
+    let busy = 0;
+    for (const id of engine.wires.keys()) {
+      const [x, y] = parseKey(nodeCell(id));
+      if (visible(x, y) && ++busy > BUSY_WIRES) break;
+    }
+    this.busy = busy > BUSY_WIRES;
+    const gap = this.busy || this.reducedMotion ? 0 : SPARK_GAP * cs;
     const drift = this.reducedMotion ? 0 : (now / 1000) * SPARK_SPEED * cs;
 
     // Adds the lit part of an arm [from -> to] at fraction f, plus sparks
@@ -238,9 +269,11 @@ export class View {
       ctx.strokeStyle = P.traceOff;
       ctx.lineWidth = cs * 0.26;
       ctx.stroke(Ly.dim);
-      ctx.strokeStyle = P.traceGlow;
-      ctx.lineWidth = cs * 0.62;
-      ctx.stroke(Ly.lit);
+      if (!this.busy) {
+        ctx.strokeStyle = P.traceGlow;
+        ctx.lineWidth = cs * 0.62;
+        ctx.stroke(Ly.lit);
+      }
       ctx.strokeStyle = P.traceOn;
       ctx.lineWidth = cs * 0.22;
       ctx.stroke(Ly.lit);
@@ -271,12 +304,17 @@ export class View {
     ctx.fillStyle = P.spark;
     ctx.fill(busL.sparks);
 
-    // Components.
+    // Components: leads first, then each body from the sprite cache.
+    if (this.spriteScale !== `${cs}|${this.dpr}`) {
+      this.sprites.clear();
+      this.spriteScale = `${cs}|${this.dpr}`;
+    }
+    this.drawStubs(cs, visible);
     for (const [k, c] of engine.grid.cells) {
       if (TYPES[c.type].wire) continue;
       const [x, y] = parseKey(k);
       if (!visible(x, y)) continue;
-      this.drawComponent(c, engine.comps.get(k), x, y, x * cs + this.ox, y * cs + this.oy, cs, now, windowMs, 1);
+      this.stampComponent(c, engine.comps.get(k), x, y, x * cs + this.ox, y * cs + this.oy, cs, now, windowMs);
     }
 
     this.drawSelection();
@@ -298,26 +336,91 @@ export class View {
     ctx.restore();
   }
 
-  drawStubs(c, x, y, sx, sy, cs, on) {
-    // Short leads from a component body out to any trace it touches.
-    const { ctx } = this;
-    const cells = this.engine.grid.cells;
-    const ports = TYPES[c.type].ports(c);
+  // Short leads from component bodies out to the traces they touch, all
+  // batched into four paths (live/dark, bit/bus).
+  drawStubs(cs, visible) {
+    const { ctx, engine } = this;
+    const cells = engine.grid.cells;
     const half = cs / 2;
-    ctx.lineCap = 'butt';
-    for (let d = 0; d < 4; d++) {
-      if (ports[d] === 'none') continue;
-      const n = cells.get(`${x + DIRS[d][0]},${y + DIRS[d][1]}`);
-      if (!n || !TYPES[n.type].wire) continue;
-      const cx = sx + half, cy = sy + half;
-      const bus = ports[d] === 'bin' || ports[d] === 'bout';
-      ctx.strokeStyle = bus ? (on[d] ? PALETTE.busOn : PALETTE.busOff) : on[d] ? PALETTE.traceOn : PALETTE.traceOff;
-      ctx.lineWidth = cs * (bus ? 0.4 : on[d] ? 0.22 : 0.26);
-      ctx.beginPath();
-      ctx.moveTo(cx + DIRS[d][0] * cs * 0.3, cy + DIRS[d][1] * cs * 0.3);
-      ctx.lineTo(cx + DIRS[d][0] * half, cy + DIRS[d][1] * half);
-      ctx.stroke();
+    const paths = { traceOn: new Path2D(), traceOff: new Path2D(), busOn: new Path2D(), busOff: new Path2D() };
+    for (const [k, c] of cells) {
+      const T = TYPES[c.type];
+      if (T.wire || T.inert) continue;
+      const [x, y] = parseKey(k);
+      if (!visible(x, y)) continue;
+      const ports = T.ports(c);
+      const cx = x * cs + this.ox + half, cy = y * cs + this.oy + half;
+      for (let d = 0; d < 4; d++) {
+        if (ports[d] === 'none') continue;
+        const n = cells.get(`${x + DIRS[d][0]},${y + DIRS[d][1]}`);
+        if (!n || !TYPES[n.type].wire) continue;
+        const net = engine.nets[engine.portNet.get(`${k}:${d}`)];
+        const on = net && net.value && net.wires.length;
+        const bus = ports[d] === 'bin' || ports[d] === 'bout';
+        const path = paths[`${bus ? 'bus' : 'trace'}${on ? 'On' : 'Off'}`];
+        path.moveTo(cx + DIRS[d][0] * cs * 0.3, cy + DIRS[d][1] * cs * 0.3);
+        path.lineTo(cx + DIRS[d][0] * half, cy + DIRS[d][1] * half);
+      }
     }
+    ctx.lineCap = 'butt';
+    const widths = { traceOn: 0.22, traceOff: 0.26, busOn: 0.4, busOff: 0.4 };
+    for (const [name, path] of Object.entries(paths)) {
+      ctx.strokeStyle = PALETTE[name];
+      ctx.lineWidth = cs * widths[name];
+      ctx.stroke(path);
+    }
+  }
+
+  // Parts are drawn once per look into a small offscreen sprite and then
+  // stamped with drawImage. The key captures everything that changes the
+  // look; null means "animating right now, draw it live".
+  spriteKey(c, st, now, windowMs) {
+    const t = c.type;
+    if (t === 'label') return null;
+    if (t === 'lamp') {
+      const g = this.lampGlow(st, now, windowMs);
+      return g === 0 || g === 1 ? `l${g}` : null;
+    }
+    if (t === 'switch') return st && now - st.toggledAt < 140 ? null : `s${c.on ? 1 : 0}`;
+    if (t === 'source') return `p${this.reducedMotion ? 6 : Math.round((0.5 + 0.5 * Math.sin(now / 420)) * 12)}`;
+    if (t === 'display') return `7${st ? st.value & 15 : 'x'}`;
+    if (t === 'clock') return `c${c.period}|${st ? `${st.phase}|${st.out}` : 'x'}`;
+    if (t === 'delay') return `d${c.dir | 0}|${c.delay}|${st ? `${(st.buf || []).join('')}|${st.out}` : 'x'}`;
+    return `${t}|${c.dir | 0}|${c.bit | 0}|${st ? `${st.out | 0}|${st.q ? 1 : 0}` : 'x'}`;
+  }
+
+  lampGlow(st, now, windowMs) {
+    let glow = st && st.lit ? 1 : 0;
+    if (st && st.changeAt !== -Infinity) {
+      const arrive = st.via >= 0 ? st.arrive[st.via] : 0;
+      const f = clamp01(this.waveT(st.changeAt, arrive, st.viaNet, now, windowMs));
+      glow = st.lit ? f : 1 - f;
+    }
+    return glow;
+  }
+
+  stampComponent(c, st, x, y, sx, sy, cs, now, windowMs) {
+    const key = this.spriteKey(c, st, now, windowMs);
+    if (key === null) return this.drawComponent(c, st, x, y, sx, sy, cs, now, windowMs, 1);
+    let sprite = this.sprites.get(key);
+    if (!sprite) {
+      const px = Math.ceil(cs * 2 * this.dpr);
+      sprite = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(px, px) : Object.assign(document.createElement('canvas'), { width: px, height: px });
+      const sctx = sprite.getContext('2d');
+      sctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      const main = this.ctx;
+      this.ctx = sctx;
+      if (c.type === 'source') this.pulseOverride = Number(key.slice(1)) / 12;
+      try {
+        this.drawComponent(c, st, x, y, cs / 2, cs / 2, cs, now, windowMs, 1);
+      } finally {
+        this.ctx = main;
+        this.pulseOverride = undefined;
+      }
+      if (this.sprites.size > 800) this.sprites.clear();
+      this.sprites.set(key, sprite);
+    }
+    this.ctx.drawImage(sprite, sx - cs / 2, sy - cs / 2, cs * 2, cs * 2);
   }
 
   drawComponent(c, st, x, y, sx, sy, cs, now, windowMs, alpha) {
@@ -330,17 +433,10 @@ export class View {
       ctx.beginPath();
       ctx.roundRect(x, y, w, h, r);
     };
-    if (st) {
-      const ports = [0, 1, 2, 3].map((d) => {
-        const n = this.engine.portNet.get(`${x},${y}:${d}`);
-        return n !== undefined && this.engine.nets[n].value && this.engine.nets[n].wires.length ? 1 : 0;
-      });
-      this.drawStubs(c, x, y, sx, sy, cs, ports);
-    }
 
     if (c.type === 'source') {
       // "Spring": a hexagonal cell that is always live.
-      const pulse = this.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 420);
+      const pulse = this.pulseOverride ?? (this.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 420));
       ctx.fillStyle = P.springGlow;
       ctx.beginPath();
       ctx.arc(cx, cy, cs * (0.44 + 0.04 * pulse), 0, Math.PI * 2);
@@ -378,13 +474,7 @@ export class View {
       ctx.arc(kx, cy, cs * 0.17, 0, Math.PI * 2);
       ctx.fill();
     } else if (c.type === 'lamp') {
-      let glow = st && st.lit ? 1 : 0;
-      if (st && st.changeAt !== -Infinity) {
-        const arrive = st.via >= 0 ? st.arrive[st.via] : 0;
-        const tt = this.waveT(st.changeAt, arrive, st.viaNet, now, windowMs);
-        const f = clamp01(tt);
-        glow = st.lit ? f : 1 - f;
-      }
+      const glow = this.lampGlow(st, now, windowMs);
       if (glow > 0) {
         const g = ctx.createRadialGradient(cx, cy, cs * 0.1, cx, cy, cs * 0.75);
         g.addColorStop(0, `rgba(255, 213, 107, ${0.55 * glow})`);

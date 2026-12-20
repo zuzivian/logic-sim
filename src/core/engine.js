@@ -390,6 +390,7 @@ export class Engine {
   // Recompute stateless drivers, net values and readers. No time passes.
   settle(now = 0) {
     if (this.grid.version !== this.builtVersion) return this.build(now);
+    this.revision = (this.revision | 0) + 1; // lets the renderer cache what hasn't changed
     const cells = this.grid.cells;
     for (const [k, st] of this.comps) {
       const c = cells.get(k);

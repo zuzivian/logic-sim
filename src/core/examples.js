@@ -361,6 +361,24 @@ export function counterDisplay(period = 8) {
   return { grid: c.grid, meta: { title: 'Counter on a display' }, io: { display: [13, 3], clock: c.io.clock } };
 }
 
+// Stress test: `rows` chains of `perRow` NOT gates, each chain driven by
+// its own clock so every wave is always moving. 200 gates by default.
+export function stressBoard(rows = 20, perRow = 10) {
+  const grid = new Grid();
+  const p = painter(grid);
+  for (let r = 0; r < rows; r++) {
+    const y = r * 2;
+    p.put(0, y, { type: 'clock', period: 2 + (r % 6) });
+    for (let i = 0; i < perRow; i++) {
+      p.put(1 + i * 2, y, T());
+      p.put(2 + i * 2, y, { type: 'not', dir: 0 });
+    }
+    p.put(1 + perRow * 2, y, T());
+    p.put(2 + perRow * 2, y, LAMP());
+  }
+  return { grid, meta: { title: `Stress test (${rows * perRow} gates)` } };
+}
+
 const GALLERY = `
 .o==.......o==.......o==................
 ...=.........=.........=................

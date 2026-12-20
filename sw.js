@@ -1,0 +1,73 @@
+// Offline support. Precaches the whole app on first visit, then serves files
+// from the cache so Sparkloom works with no network. VERSION is a hash of the
+// precached files (npm run sw), so any change ships as a new cache and the old
+// one is deleted. Pages are network-first so a fresh deploy shows up when online.
+const VERSION = 'sparkloom-ef4910f277';
+const PRECACHE = [
+  './',
+  'index.html',
+  'gallery.html',
+  'styles.css',
+  'gallery.json',
+  'src/core/campaign.js',
+  'src/core/challenges.js',
+  'src/core/chapter2.js',
+  'src/core/custom.js',
+  'src/core/daily.js',
+  'src/core/engine.js',
+  'src/core/examples.js',
+  'src/core/gallery.js',
+  'src/core/grading.js',
+  'src/core/grid.js',
+  'src/core/history.js',
+  'src/core/intro.js',
+  'src/core/layout.js',
+  'src/core/serialize.js',
+  'src/gallery.js',
+  'src/main.js',
+  'src/ui/input.js',
+  'src/ui/maker.js',
+  'src/ui/storage.js',
+  'src/ui/tour.js',
+  'src/ui/view.js',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(VERSION).then((cache) => cache.addAll(PRECACHE.map((p) => new Request(p, { cache: 'reload' })))).then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('sparkloom-') && k !== VERSION).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) caches.open(VERSION).then((c) => c.put(req, res.clone()));
+          return res;
+        })
+        .catch(async () => (await caches.match(req, { ignoreSearch: true })) || caches.match('index.html')),
+    );
+    return;
+  }
+  event.respondWith(
+    caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(VERSION).then((c) => c.put(req, copy));
+      }
+      return res;
+    })),
+  );
+});

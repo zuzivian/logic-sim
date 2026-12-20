@@ -8,7 +8,8 @@
     "test": "node --test test/*.test.js",
     "test:ui": "node test/ui/smoke.cjs",
     "gallery": "node scripts/build-gallery.mjs",
-    "serve": "python3 -m http.server 8080"
+    "serve": "python3 -m http.server 8080",
+    "sw": "node scripts/build-sw.mjs"
   },
   "license": "MIT"
 }
