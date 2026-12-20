@@ -1,55 +1,64 @@
-// A short, skippable first-run tour. Steps advance on Next, or by themselves
-// when the player does the thing the step asks for.
+// The first-run intro: about a minute from an empty board to a working AND
+// gate, then on into level 1. Skippable at any point. Action steps advance by
+// themselves once the board does what the step asks (checked a few times a second).
+import { countParts, isAndCircuit, andLit } from '../core/intro.js';
+
 const SEEN = 'sparkloom.tour.v1';
+const POLL_MS = 300;
 
 const STEPS = [
   {
-    title: 'Welcome to Sparkloom',
-    body: 'Build logic circuits on a grid. Amber means a live signal, and you can watch it flow out from where it starts.',
+    title: 'Build your first gate',
+    body: 'In about a minute you’ll wire an AND gate: a lamp that lights only when two toggles are both on. Amber means a live signal. We’ll start on an empty board.',
+    next: 'Start',
+    enter: (t) => t.hooks.blank(),
   },
   {
-    title: 'Flip a toggle',
-    body: 'With the Hand tool, tap any toggle on the board (the little pill switches). Its trace lights up and the gate it feeds reacts.',
-    highlight: '[data-tool="hand"]',
-    until: 'toggle',
+    title: 'Place two toggles',
+    body: 'Pick Toggle (G) and tap two empty cells, a few cells apart. Drag the board with the Hand tool or right-drag; pinch or scroll to zoom.',
+    highlight: '[data-tool="switch"]',
+    ready: (t) => (countParts(t.grid).switch || 0) >= 2,
   },
   {
-    title: 'Lay a trace',
-    body: 'Pick Trace (T) and drag across empty cells. Traces join their neighbours, but never diagonally. Right-drag pans, and the wheel or a pinch zooms.',
+    title: 'Add an AND gate',
+    body: 'Pick AND (A) and place one between the toggles. The nub marks its front, the output. Its inputs are the back and both sides. R turns it.',
+    highlight: '[data-tool="and"]',
+    ready: (t) => (countParts(t.grid).and || 0) >= 1,
+  },
+  {
+    title: 'Add a lamp',
+    body: 'Pick Lamp (L) and place it a cell or two in front of the gate’s nub.',
+    highlight: '[data-tool="lamp"]',
+    ready: (t) => (countParts(t.grid).lamp || 0) >= 1,
+  },
+  {
+    title: 'Wire it up',
+    body: 'Pick Trace (T) and drag: one toggle to the gate’s back, the other to one side, and the front to the lamp. Traces never join diagonally. Ctrl/⌘+Z undoes.',
     highlight: '[data-tool="trace"]',
-    until: 'place',
-    match: (tool) => tool === 'trace',
+    ready: (t) => t.isAnd(),
   },
   {
-    title: 'Ticks and gates',
-    body: 'Each gate faces a direction (R turns it) and takes one tick to answer. Pause and Step let you watch one tick at a time, and Ctrl/⌘+Z undoes.',
-    highlight: '#step',
-  },
-  {
-    title: 'Now the big one',
-    body: 'Load the 4-bit adder and flip one of the A toggles along the top. Watch the carry ripple left until the sum settles.',
-    extra: { label: 'Load the adder', action: (app) => app.loadExample('adder4') },
-    until: 'toggle',
-    when: (app) => app.meta.title === '4-bit adder',
-    last: true,
+    title: 'Try it',
+    body: 'Pick the Hand (H) and tap both toggles on. The gate takes one tick to answer, then the lamp lights. Turn one off again and it goes dark.',
+    highlight: '[data-tool="hand"]',
+    ready: (t) => t.isAnd() && andLit(t.grid, t.engine),
+    linger: 1500,
   },
 ];
 
 export class Tour {
-  constructor(app, el) {
+  constructor(app, el, hooks) {
     this.app = app;
     this.el = el;
+    this.hooks = hooks; // { grid, engine, blank(), level1() }
+    this.grid = hooks.grid;
+    this.engine = hooks.engine;
     this.i = -1;
     this.lit = null;
-    el.querySelector('.tour-next').addEventListener('click', () => this.next());
+    this.timer = null;
+    el.querySelector('.tour-next').addEventListener('click', () => (this.i === STEPS.length ? this.level1() : this.next()));
     el.querySelector('.tour-skip').addEventListener('click', () => this.finish());
-    el.querySelector('.tour-extra').addEventListener('click', () => {
-      const step = STEPS[this.i];
-      if (step && step.extra) step.extra.action(this.app);
-    });
-    for (const name of ['toggle', 'place']) {
-      app.events.addEventListener(name, (e) => this.onEvent(name, e.detail));
-    }
+    el.querySelector('.tour-extra').addEventListener('click', () => this.finish());
   }
 
   seen() {
@@ -65,71 +74,90 @@ export class Tour {
     this.next();
   }
 
-  onEvent(name, detail) {
+  // isAndCircuit runs the board several times, so only redo it when the board changed.
+  isAnd() {
+    const v = this.grid.version;
+    if (this.andAt !== v) {
+      this.andAt = v;
+      this.andOk = isAndCircuit(this.grid);
+    }
+    return this.andOk;
+  }
+
+  poll() {
     const step = STEPS[this.i];
-    if (!step || step.until !== name) return;
-    if (step.match && !step.match(detail)) return;
-    if (step.when && !step.when(this.app)) return;
-    if (this.advancing) return; // one drag fires many events; advance once
-    this.advancing = true;
+    if (!step || !step.ready || this.waiting) return;
+    if (!step.ready(this)) return;
+    this.waiting = true; // let the player see the effect before moving on
     const at = this.i;
-    // Let the player see the effect before moving on.
     setTimeout(() => {
-      this.advancing = false;
-      if (this.i !== at) return; // the player already moved on
-      if (step.last) this.done();
-      else this.next();
-    }, step.last ? 1800 : 700);
+      this.waiting = false;
+      if (this.i === at) this.next();
+    }, step.linger || 600);
   }
 
   next() {
     this.i++;
-    if (this.i >= STEPS.length) return this.finish();
+    if (this.i >= STEPS.length) return this.done();
+    const step = STEPS[this.i - 1];
+    if (step && step.enter) step.enter(this); // a step's action runs when the player moves past it
     this.show(STEPS[this.i]);
   }
 
   show(step) {
     const el = this.el;
     el.hidden = false;
-    el.querySelector('.tour-step').textContent = `Tour · ${this.i + 1} of ${STEPS.length}`;
+    el.querySelector('.tour-step').textContent = `Intro · ${this.i + 1} of ${STEPS.length}`;
     el.querySelector('.tour-title').textContent = step.title;
     el.querySelector('.tour-body').textContent = step.body;
-    const extra = el.querySelector('.tour-extra');
-    extra.hidden = !step.extra;
-    if (step.extra) extra.textContent = step.extra.label;
+    el.querySelector('.tour-extra').hidden = true;
+    el.querySelector('.tour-skip').hidden = false;
     const nextBtn = el.querySelector('.tour-next');
-    nextBtn.textContent = step.last ? 'Finish' : step.until ? 'Skip step' : 'Next';
-    nextBtn.classList.toggle('primary', !step.until);
+    nextBtn.textContent = step.next || (step.ready ? 'Skip step' : 'Next');
+    nextBtn.classList.toggle('primary', !step.ready);
     this.setHighlight(step.highlight);
+    clearInterval(this.timer);
+    this.timer = step.ready ? setInterval(() => this.poll(), POLL_MS) : null;
   }
 
   done() {
+    clearInterval(this.timer);
+    this.i = STEPS.length;
     const el = this.el;
-    el.querySelector('.tour-step').textContent = 'Tour · done';
-    el.querySelector('.tour-title').textContent = 'That’s the whole idea';
+    el.querySelector('.tour-step').textContent = 'Intro · done';
+    el.querySelector('.tour-title').textContent = 'You built an AND gate';
     el.querySelector('.tour-body').textContent =
-      'Everything else is building. Board → Campaign has 15 levels the engine will grade, from one wire to a counter on a display. Share turns any board into a link.';
-    el.querySelector('.tour-extra').hidden = true;
+      'On only when every input is on: that’s AND. The campaign takes it from here, with levels the engine grades for you, from one wire to a counter on a display.';
+    const extra = el.querySelector('.tour-extra');
+    extra.hidden = false;
+    extra.textContent = 'Keep building';
+    el.querySelector('.tour-skip').hidden = true;
     const nextBtn = el.querySelector('.tour-next');
-    nextBtn.textContent = 'Close';
+    nextBtn.textContent = 'Start level 1';
     nextBtn.classList.add('primary');
     this.setHighlight(null);
-    this.i = STEPS.length - 1; // the next click finishes
-    try {
-      localStorage.setItem(SEEN, '1');
-    } catch {
-      /* fine: the tour may show again next visit */
-    }
+    this.remember();
+  }
+
+  level1() {
+    this.finish();
+    this.hooks.level1();
   }
 
   finish() {
+    clearInterval(this.timer);
+    this.timer = null;
     this.el.hidden = true;
     this.setHighlight(null);
     this.i = -1;
+    this.remember();
+  }
+
+  remember() {
     try {
       localStorage.setItem(SEEN, '1');
     } catch {
-      /* ignore */
+      /* fine: the intro may show again next visit */
     }
   }
 

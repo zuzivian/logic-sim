@@ -8,7 +8,7 @@ requests.
 ![The 4-bit adder mid-calculation: 15 + 1, with the carry halfway through its ripple and the readout showing the interim 01100](docs/screenshot-adder-mid.png)
 ![The Board panel over the full adder: examples, save on this device, and the saved-boards list](docs/screenshot-board.png)
 ![A solved challenge: NOT built from an XOR and a Spring, graded by the engine](docs/screenshot-challenge.png)
-![The first-run tour on its last step, offering to load the 4-bit adder](docs/screenshot-tour.png)
+![The first-run intro: place two toggles, then an AND gate and a lamp](docs/screenshot-tour.png)
 
 ## Run it
 
@@ -16,11 +16,19 @@ requests.
 npm run serve      # python3 -m http.server 8080, then open http://localhost:8080
 npm test           # node:test suite for the simulation core
 npm run gallery    # regenerate gallery.json from src/core/gallery.js
-npm run test:ui    # browser smoke test: phone layouts, touch, share links (needs Playwright)
+npm run sw         # refresh sw.js (precache list + cache version) after changing app files
+npm run test:ui    # browser: phone layouts, touch, share links, intro, offline, fps (needs Playwright)
 ```
 
 ES modules need an HTTP origin, so opening `index.html` from `file://` won't work.
 There's no build step and no dependencies.
+
+**Offline.** `sw.js` is a service worker that precaches every app file on the
+first visit, so the app and gallery open with no network. Files are served
+cache-first and pages network-first. The cache name is a hash of the app files,
+so any change gets a fresh cache and the old one is deleted. `npm test` fails if
+`sw.js` is stale; `npm run sw` fixes it. While developing, tick "Update on
+reload" in DevTools → Application → Service workers, or you'll see cached files.
 
 ## Name proposals
 
@@ -96,11 +104,13 @@ per clock period).
   or a challenge can be undone too. Flipping a toggle is play rather than
   editing, so it isn't a step, and toggles keep their live state when you undo
   around them. History holds up to 200 steps (`src/core/history.js`).
-- **Tour**: a five-step card on first visit. It goes from flipping a toggle, to
-  laying a trace, to ticks, to "load the adder and flip A". Steps move on by
-  themselves when you do the thing they ask, or you can skip any step or the
-  whole tour. The **?** button replays it. A board opened from a share link
-  doesn't start the tour.
+- **Intro**: about a minute on first visit, from an empty board to a working AND
+  gate: place two toggles, an AND gate and a lamp, wire them, then flip both
+  toggles on. Each step moves on by itself once the board does what it asks
+  (`isAndCircuit` in `src/core/intro.js` runs all four toggle settings on a copy
+  of the board). The last card offers **Start level 1**. Any step, or the whole
+  intro, can be skipped, and clearing the board is undoable. The **?** button
+  replays it. A board opened from a share link doesn't start it.
 - **Gallery** (`gallery.html`, linked from Board → Examples): a static page
   of curated circuits. Each card has a drawn preview and opens in the sandbox
   as its own share link. The list lives in `gallery.json`, a static file
@@ -292,6 +302,14 @@ The core is pure and DOM-free, so `node:test` drives it directly.
 - One `<canvas>`, redrawn every `requestAnimationFrame`, sized for
   `devicePixelRatio`. Only visible cells are drawn, and traces are batched into a
   few `Path2D` strokes, so it holds 60fps.
+- **Performance**. Parts are stamped from small cached sprites (keyed by their
+  look, so a flickering gate swaps between two images), and part leads are
+  batched into four paths. Past 250 visible traces the glow and sparks drop out.
+  If frames keep running slower than ~30fps, the view lowers its render
+  resolution a step at a time (down to 3/8 of 2×), and raises it again when
+  there's headroom. Benchmarks: `test/perf.test.js` holds a 200-gate board
+  (`stressBoard` in `examples.js`) under 1 ms a tick, and `npm run test:ui`
+  checks it stays ≥30fps on a Pixel 7 profile with the CPU slowed 4×.
 - **Flow**. When a net changes, the change travels outwards from its driver as a
   wave. Each cell's incoming arm fills first, then its outgoing arms. While
   running, the wave gets about 80% of a tick to cross its net, capped at 45 ms
@@ -337,7 +355,9 @@ src/ui/maker.js      the level maker dialog
 src/core/gallery.js  curated circuits for the gallery
 gallery.html, src/gallery.js, gallery.json   the gallery page and its data
 src/ui/storage.js    guarded localStorage (autosave + named saves)
-src/ui/tour.js       first-run tour
+src/core/intro.js    first-run intro checks (is it an AND gate yet?)
+src/ui/tour.js       first-run intro
+sw.js                offline service worker (npm run sw keeps it current)
 src/ui/view.js       canvas renderer
 src/ui/input.js      pointer / wheel / touch
 test/engine.test.js  propagation, OR-ing, tick ordering, determinism
@@ -347,7 +367,10 @@ test/serialize.test.js codes, round trips, share strings, bad input
 test/sequential.test.js latch, flip-flop edges, register, counter
 test/bus.test.js     bus values, join/split timing, kinds never mix, counter on a display
 test/share.test.js   every part, example and level survives a link; state resumes
-test/ui/smoke.cjs    browser: layouts, touch, share (npm run test:ui)
+test/ui/smoke.cjs    browser: layouts, touch, share, intro, offline, fps (npm run test:ui)
+test/perf.test.js    benchmark: 200-gate board tick and rebuild time
+test/intro.test.js   the intro's AND-gate detector
+test/sw.test.js      precache list and cache version are current
 test/history.test.js undo/redo, branch drop, toggle-only edits, cap
 test/challenges.test.js starters fail, references pass, near-misses fail
 test/campaign.test.js every level: starter fails, reference solution passes

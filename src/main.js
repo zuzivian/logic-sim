@@ -495,8 +495,7 @@ document.getElementById('board-btn').addEventListener('click', () => {
   renderChallenges();
   dialog.showModal();
 });
-document.getElementById('clear').addEventListener('click', () => {
-  if (grid.cells.size && !confirm('Clear the whole board?')) return;
+function clearBoard() {
   grid.clear();
   app.meta = {};
   readout.build(app.meta);
@@ -504,6 +503,10 @@ document.getElementById('clear').addEventListener('click', () => {
   app.select(null);
   engine.settle(performance.now());
   app.markDirty();
+}
+document.getElementById('clear').addEventListener('click', () => {
+  if (grid.cells.size && !confirm('Clear the whole board?')) return;
+  clearBoard();
   dialog.close();
 });
 
@@ -852,7 +855,17 @@ window.addEventListener('hashchange', () => {
   if (location.hash.startsWith('#b=') || location.hash.startsWith('#l=')) boot();
 });
 
-const tour = new Tour(app, document.getElementById('tour'));
+const tour = new Tour(app, document.getElementById('tour'), {
+  grid,
+  engine,
+  blank: () => {
+    if (grid.cells.size) clearBoard(); // undoable: Ctrl/⌘+Z brings the old board back
+    app.setTool('switch');
+    app.fit();
+    view.zoomAt(view.ox, view.oy, 1.6); // big cells for a first try
+  },
+  level1: () => app.loadChallenge('wire'),
+});
 document.getElementById('help').addEventListener('click', () => tour.start());
 
 app.setTool('hand');
@@ -866,3 +879,8 @@ requestAnimationFrame(frame);
 
 // Exposed for debugging and automated screenshots.
 window.sparkloom = { app, grid, engine, view, tour };
+
+// Offline support: cache the app so it opens with no network (see sw.js).
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
