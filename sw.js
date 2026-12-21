@@ -2,7 +2,7 @@
 // from the cache so Sparkloom works with no network. VERSION is a hash of the
 // precached files (npm run sw), so any change ships as a new cache and the old
 // one is deleted. Pages are network-first so a fresh deploy shows up when online.
-const VERSION = 'sparkloom-2f52a2a470';
+const VERSION = 'sparkloom-76aad546bd';
 const PRECACHE = [
   './',
   'index.html',
@@ -13,6 +13,7 @@ const PRECACHE = [
   'src/core/career.js',
   'src/core/challenges.js',
   'src/core/chapter2.js',
+  'src/core/chapter3.js',
   'src/core/custom.js',
   'src/core/daily.js',
   'src/core/engine.js',

@@ -9,7 +9,7 @@ const INPUT_AT = [[0, 0], [0, 4], [0, 8]];
 export const DAILY_OUT = [14, 4];
 
 // Parts that count towards the score (wiring, toggles, lamps and labels don't).
-const LOGIC = new Set(['not', 'and', 'or', 'xor', 'nand', 'latch', 'dff', 'delay', 'clock', 'source', 'join', 'split']);
+const LOGIC = new Set(['not', 'and', 'or', 'xor', 'nand', 'reg', 'ram', 'rom', 'latch', 'dff', 'delay', 'clock', 'source', 'join', 'split']);
 
 // Small, fast, seedable PRNG (mulberry32) and a string hash to seed it.
 function mulberry32(seed) {

@@ -5,7 +5,7 @@ import {
 } from '../src/core/career.js';
 
 test('every contract has a customer, a payout and shop needs that exist', () => {
-  assert.equal(CONTRACTS.length, 25);
+  assert.equal(CONTRACTS.length, 29);
   for (const c of CONTRACTS) {
     assert.ok(CUSTOMERS[c.customer], c.id);
     assert.ok(c.base > 0 && c.bonus > 0, c.id);
@@ -103,18 +103,18 @@ function play(bonusesPerContract) {
 test('economy: a player who never earns a bonus still finishes every contract', () => {
   const r = play(0);
   assert.equal(r.stuck, undefined, `stuck on ${r.stuck} with $${r.money} after ${r.shipped}`);
-  assert.equal(r.shipped, 25);
+  assert.equal(r.shipped, CONTRACTS.length);
 });
 
 test('economy: a typical player unlocks something every 2–3 contracts', () => {
   const r = play(1);
-  assert.equal(r.shipped, 25);
+  assert.equal(r.shipped, CONTRACTS.length);
   const times = r.log.map((p) => p.after);
   const gaps = times.map((t, i) => t - (times[i - 1] ?? 0));
   if (process.env.SHOWECON) console.log(r.log, gaps);
   // the first purchase comes within 3 contracts, and no dry spell is longer than 3
   assert.ok(times[0] <= 3, `first unlock after ${times[0]}`);
-  for (let i = 0; i < gaps.length; i++) if (times[i] < 25) assert.ok(gaps[i] <= 3, `gap of ${gaps[i]} before ${r.log[i].id}`);
+  for (let i = 0; i < gaps.length; i++) if (times[i] < CONTRACTS.length) assert.ok(gaps[i] <= 3, `gap of ${gaps[i]} before ${r.log[i].id}`);
   // and the shop isn't emptied in a rush: at least 7 purchases spread over the run
   assert.ok(r.log.length >= 7 && times.at(-1) >= 12, `purchases at ${times}`);
 });

@@ -153,6 +153,40 @@ export const TYPES = {
     directional: true,
     step: (c, ins) => ((ins[side(c, 'back')] | 0) >> clampInt(c.bit ?? 0, 0, BUS_BITS - 1)) & 1,
   },
+  // Bus register: on a rising edge of the clock (left), the bus at its back
+  // is copied to the bus at its front. Powers up at 0.
+  reg: {
+    ports: (c) => rel(c.dir, { front: 'bout', back: 'bin', left: 'in' }),
+    directional: true,
+    step: (c, ins, st) => {
+      const clk = ins[side(c, 'left')] ? 1 : 0;
+      if (st.prevClk === undefined) st.prevClk = clk;
+      if (clk && !st.prevClk) st.q = (ins[side(c, 'back')] | 0) & BUS_MASK;
+      st.prevClk = clk;
+      return (st.q ||= 0);
+    },
+  },
+  // RAM, 16 words of 8 bits: address bus at the back, data bus on the left,
+  // write enable on the right, the addressed word out the front. While write
+  // is on, the data is stored at the address. Reads, like every part, show
+  // up one tick later.
+  ram: {
+    ports: (c) => rel(c.dir, { front: 'bout', back: 'bin', left: 'bin', right: 'in' }),
+    directional: true,
+    step: (c, ins, st) => {
+      const mem = (st.mem ||= new Array(RAM_WORDS).fill(0));
+      const addr = (ins[side(c, 'back')] | 0) % RAM_WORDS;
+      if (ins[side(c, 'right')]) mem[addr] = (ins[side(c, 'left')] | 0) & BUS_MASK;
+      return mem[addr];
+    },
+  },
+  // ROM, 16 words of 8 bits, programmed by the player: address bus at the
+  // back, the word out the front.
+  rom: {
+    ports: (c) => rel(c.dir, { front: 'bout', back: 'bin' }),
+    directional: true,
+    step: (c, ins) => romWord(c, (ins[side(c, 'back')] | 0) % RAM_WORDS),
+  },
   // 7-segment display: reads a bus on any side and shows the low 4 bits as
   // a hex digit. Like a lamp, it shows its input straight away.
   display: { ports: () => ALL_BUS_IN, reader: true },
@@ -181,8 +215,12 @@ const wireKind = (cell) => (TYPES[cell.type].bus ? 'bus' : 'bit');
 const isInput = (role) => role === 'in' || role === 'bin';
 const isOutput = (role) => role === 'out' || role === 'bout';
 export const BUS_BITS = 8;
+export const BUS_MASK = (1 << BUS_BITS) - 1;
+export const RAM_WORDS = 16;
+// A ROM's contents: `data` is an array of 16 bytes.
+export const romWord = (c, a) => (Array.isArray(c.data) ? (c.data[a] | 0) & BUS_MASK : 0);
 // Per-part memory that snapshotState() carries.
-const STATE_FIELDS = ['out', 'q', 'prevClk', 'phase', 'buf'];
+const STATE_FIELDS = ['out', 'q', 'prevClk', 'phase', 'buf', 'mem'];
 
 // Node id for the side `d` of a wire cell. A bridge carries two independent
 // nets: east-west and north-south.
@@ -502,6 +540,8 @@ export class Engine {
         const v = s[f];
         if (f === 'buf') {
           if (Array.isArray(v)) st.buf = v.slice(0, DELAY_MAX).map((b) => (b ? 1 : 0));
+        } else if (f === 'mem') {
+          if (Array.isArray(v)) st.mem = Array.from({ length: RAM_WORDS }, (_, i) => (Number.isInteger(v[i]) ? v[i] & BUS_MASK : 0));
         } else if (Number.isInteger(v) && v >= 0 && v < 1 << BUS_BITS) {
           st[f] = v;
         }
