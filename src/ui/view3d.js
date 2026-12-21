@@ -47,8 +47,8 @@ const C = {
 const ACCENT = Object.fromEntries(Object.entries(GATE_STYLE).map(([k, s]) => [k, hex(s.accent)]));
 
 // Icon atlas: 8×8 tiles of 64px. Gate names, then hex digits 0–F.
-const ICONS = ['NOT', 'AND', 'OR', 'XOR', 'DLY', 'SR', 'J', 'S', 'DFF', 'CLK', 'NAND'];
-const ICON_OF = { not: 0, and: 1, or: 2, xor: 3, delay: 4, latch: 5, join: 6, split: 7, dff: 8, clock: 9, nand: 10 };
+const ICONS = ['NOT', 'AND', 'OR', 'XOR', 'DLY', 'SR', 'J', 'S', 'DFF', 'CLK', 'NAND', 'REG', 'RAM', 'ROM'];
+const ICON_OF = { not: 0, and: 1, or: 2, xor: 3, delay: 4, latch: 5, join: 6, split: 7, dff: 8, clock: 9, nand: 10, reg: 11, ram: 12, rom: 13 };
 const DIGIT0 = 16;
 const SEGMENTS = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f, 0x77, 0x7c, 0x39, 0x5e, 0x79, 0x71];
 

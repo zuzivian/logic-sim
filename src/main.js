@@ -19,7 +19,7 @@ import { Maker } from './ui/maker.js';
 import { adderN } from './core/examples.js';
 import { Tour } from './ui/tour.js';
 
-const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'nand', 'delay', 'clock', 'latch', 'dff', 'bus', 'join', 'split', 'display', 'label']);
+const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'nand', 'reg', 'ram', 'rom', 'delay', 'clock', 'latch', 'dff', 'bus', 'join', 'split', 'display', 'label']);
 const NAMES = {
   trace: 'Trace', bridge: 'Bridge', source: 'Spring', switch: 'Toggle', lamp: 'Lamp',
   not: 'NOT', and: 'AND', or: 'OR', xor: 'XOR', delay: 'Delay', clock: 'Clock', latch: 'SR latch', dff: 'D flip-flop', bus: 'Bus', join: 'Join', split: 'Split', display: 'Display', label: 'Label',
@@ -110,6 +110,10 @@ const app = {
       if (cell && first && cell.type === tool) {
         // Clicking a part with its own tool flips or turns it.
         if (tool === 'switch') engine.toggle(x, y, now);
+        else if (tool === 'rom') {
+          programROM(cell);
+          grid.version++; // contents changed: rebuild
+        }
         else if (TYPES[tool].directional) this.rotateAt(x, y);
         this.markDirty();
         return;
@@ -515,6 +519,15 @@ function refreshLocks() {
   }
   view.die = k ? app.die : null;
 }
+// ROM programming: 16 words as hex, e.g. "0 3 6 9 C F 2 5 8 B E 1 4 7 A D".
+function programROM(cell) {
+  const cur = (cell.data || new Array(16).fill(0)).map((v) => v.toString(16).toUpperCase()).join(' ');
+  const text = prompt('Program this ROM: 16 words in hex (00 to FF), separated by spaces. Word 0 first.', cur);
+  if (text === null) return;
+  const words = text.trim().split(/[\s,]+/).filter(Boolean).slice(0, 16).map((w) => parseInt(w, 16) & 255 || 0);
+  cell.data = Array.from({ length: 16 }, (_, i) => words[i] || 0);
+}
+
 // Lab test bench: re-verify the contract quietly after each edit.
 function liveCheck() {
   clearTimeout(liveCheck.timer);

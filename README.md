@@ -161,6 +161,24 @@ drawn in code). The home screen is HQ. It shows your founder and money, a
   - **Simulation**: stamped blocks are ordinary cells, so the engine simulates
     them as usual.
 
+### The memory tier (chapter 3)
+
+Customers who need the SL-16 process order memory. The new shop blocks are:
+
+- **Register**: on a rising edge of its left side, it copies the bus at its
+  back to the bus at its front.
+- **RAM**: 16 words of 8 bits. The address bus goes at the back, the data bus on
+  the left, write enable on the right, and the addressed word comes out the
+  front. Address decoding is built in.
+- **ROM**: 16 words that you program. Click a placed ROM with the ROM tool to
+  type its words in hex.
+
+The four contracts are a times-three lookup table in ROM, a bus register, a
+scratchpad RAM and a two-deep audio FIFO. Each starter already has the
+customer's toggles joined onto buses, so the job is the memory and its wiring.
+RAM contents are part state, so they travel with share links and autosaves.
+Reference solutions and unit tests for each block are in `test/chapter3.test.js`.
+
 ### Level intros and the solve moment
 
 Opening a level shows a banner with its name and brief, and floating **GOAL**
@@ -452,6 +470,7 @@ src/core/campaign.js chapter 1 (15 levels) and the level list
 src/core/career.js   contracts, customers, shop, payouts, save codes
 src/ui/avatar.js     the founder's blocky avatar
 src/core/chapter2.js chapter 2: memory and buses (10 levels)
+src/core/chapter3.js chapter 3: register, RAM and ROM blocks (4 levels)
 src/core/daily.js    puzzle of the day: seeded tables, par, grading, streaks
 src/core/custom.js   player-made levels: spec, recording, grading
 src/ui/maker.js      the level maker dialog

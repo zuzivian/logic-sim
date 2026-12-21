@@ -16,10 +16,14 @@
 // when the runtime has no CompressionStream.
 import { Grid } from './grid.js';
 import { parseKey } from './grid.js';
-import { TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, BUS_BITS, clampInt } from './engine.js';
+import { TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, BUS_BITS, RAM_WORDS, clampInt } from './engine.js';
 
 const GATE_CODE = { not: 'n', and: 'a', or: 'o', xor: 'x', nand: 'k', latch: 'q', dff: 'f' };
 const CODE_GATE = { n: 'not', a: 'and', o: 'or', x: 'xor', k: 'nand', q: 'latch', f: 'dff' };
+
+// ROM contents as 32 hex digits (16 bytes), and back.
+export const romHex = (data) => Array.from({ length: RAM_WORDS }, (_, i) => ((Array.isArray(data) ? data[i] : 0) & 255).toString(16).padStart(2, '0')).join('');
+export const romBytes = (hex) => Array.from({ length: RAM_WORDS }, (_, i) => parseInt(String(hex).slice(i * 2, i * 2 + 2), 16) & 255 || 0);
 
 export function encodeCell(c) {
   switch (c.type) {
@@ -35,6 +39,9 @@ export function encodeCell(c) {
     case 'split': return `y${c.dir & 3}.${c.bit ?? 0}`;
     case 'clock': return `c${c.period ?? 8}`;
     case 'label': return `L${c.align === 'center' ? 'c' : ''}:${c.text ?? ''}`;
+    case 'reg': return `e${c.dir & 3}`;
+    case 'ram': return `m${c.dir & 3}`;
+    case 'rom': return `r${c.dir & 3}.${romHex(c.data)}`;
     default:
       if (GATE_CODE[c.type]) return `${GATE_CODE[c.type]}${c.dir & 3}`;
       throw new Error(`cannot encode cell type ${c.type}`);
@@ -61,6 +68,9 @@ export function decodeCell(code) {
     case 'y':
       return { type: head === 'i' ? 'join' : 'split', dir: dir(), bit: clampInt(rest.split('.')[1] ?? 0, 0, BUS_BITS - 1) };
     case 'c': return { type: 'clock', period: clampInt(rest || 8, PERIOD_MIN, PERIOD_MAX) };
+    case 'e': return { type: 'reg', dir: dir() };
+    case 'm': return { type: 'ram', dir: dir() };
+    case 'r': return { type: 'rom', dir: dir(), data: romBytes(rest.split('.')[1] || '') };
     case 'L': {
       const i = rest.indexOf(':');
       if (i < 0) return null;

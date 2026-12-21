@@ -59,14 +59,14 @@ const CH1 = LEVELS.filter((l) => l.chapter === 1);
 
 test('chapter 1 has 15 levels, numbered in order, each with a brief and a hint', () => {
   assert.equal(CH1.length, 15);
-  assert.equal(LEVELS.length, 25);
+  assert.equal(LEVELS.length, 29);
   LEVELS.forEach((l, i) => {
     assert.equal(l.number, i + 1);
     assert.ok(l.brief && l.hint && l.name, l.id);
   });
   assert.equal(LEVELS[0].id, 'wire');
   assert.equal(CH1.at(-1).id, 'counter-display');
-  assert.equal(new Set(LEVELS.map((l) => l.id)).size, 25);
+  assert.equal(new Set(LEVELS.map((l) => l.id)).size, 29);
 });
 
 for (const level of CH1) {

@@ -454,6 +454,38 @@ async function touch(page, cdp, frames) {
     await ctx.close();
   }
 
+  // Memory tier: place a ROM, program it through its prompt, ship the lookup table.
+  {
+    const ctx = await browser.newContext(VIEWPORTS[0].opts);
+    await ctx.addInitScript(() => {
+      localStorage.setItem('sparkloom.tour.v1', '1');
+      if (!localStorage.getItem('sparkloom.career.v1')) {
+        localStorage.setItem('sparkloom.career.v1', JSON.stringify({ company: 'Test Foundry', founder: 'Robin', money: 0, owned: ['rom', 'bus', 'node-45', 'node-16'], done: {} }));
+      }
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? '0 3 6 9 C F 2 5 8 B E 1 4 7 A D' : undefined));
+    await page.goto(base);
+    await page.waitForTimeout(400);
+    await page.click('#contracts .card:has-text("Lookup-table ROM")');
+    await page.evaluate(() => window.sparkloom.view.skipFly?.());
+    await page.click('[data-tool="rom"]');
+    const [px, py] = await cellPos(page, 7, 0);
+    await page.mouse.click(px, py); // place
+    await page.waitForTimeout(100);
+    await page.mouse.click(px, py); // click it again with the ROM tool: program it
+    const data = await page.evaluate(() => (window.sparkloom.grid.get(7, 0) || {}).data);
+    check(Array.isArray(data) && data[5] === 15 && data[15] === 13, `rom: programmed from the prompt (${data})`);
+    await page.click('#ch-check');
+    await page.waitForTimeout(200);
+    const career = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')));
+    check(!!career.done.lut && career.money > 0, `rom: the lookup table ships ($${career.money})`);
+    check(errors.length === 0, `rom: no console errors ${errors.join(' ')}`);
+    await ctx.close();
+  }
+
   // Benchmark: a 200-gate board on a mid-range phone profile (Pixel 7, CPU slowed 4x)
   // holds at least 30fps while it runs, in both views. Views lower their resolution to get there.
   for (const mode of ['3d', '2d']) {
