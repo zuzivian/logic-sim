@@ -27,7 +27,7 @@ export class Input {
     canvas.addEventListener('pointerup', (e) => this.up(e));
     canvas.addEventListener('pointercancel', (e) => this.up(e, true));
     canvas.addEventListener('pointerleave', () => {
-      if (!this.mode) view.hover = null;
+      if (!this.mode) this.view.hover = null;
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
@@ -59,6 +59,12 @@ export class Input {
     this.last = p;
     this.moved = false;
     const tool = this.app.tool;
+    // 3D view: middle-drag or Alt+drag orbits the camera.
+    if (this.view.orbit && (e.button === 1 || (e.altKey && e.button === 0))) {
+      this.mode = 'orbit';
+      this.free = e.shiftKey;
+      return;
+    }
     if (e.button === 1 || e.button === 2 || tool === 'hand') {
       this.mode = 'pan';
       return;
@@ -93,6 +99,7 @@ export class Input {
     return {
       mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
       dist: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1,
+      angle: Math.atan2(b[1] - a[1], b[0] - a[0]),
     };
   }
 
@@ -106,6 +113,14 @@ export class Input {
       this.view.ox += g.mid[0] - this.gesture.mid[0];
       this.view.oy += g.mid[1] - this.gesture.mid[1];
       this.view.zoomAt(g.mid[0], g.mid[1], g.dist / this.gesture.dist);
+      if (this.view.orbit) {
+        // two-finger twist turns the 3D camera
+        let da = g.angle - this.gesture.angle;
+        if (da > Math.PI) da -= 2 * Math.PI;
+        if (da < -Math.PI) da += 2 * Math.PI;
+        this.view.orbit(-da, 0);
+        this.twisted = true;
+      }
       this.gesture = g;
       return;
     }
@@ -116,6 +131,11 @@ export class Input {
       this.startPaint();
     }
 
+    if (this.mode === 'orbit') {
+      this.view.orbit(-(p[0] - this.last[0]) * 0.01, (p[1] - this.last[1]) * 0.006);
+      this.last = p;
+      return;
+    }
     if (this.mode === 'pan') {
       this.view.ox += p[0] - this.last[0];
       this.view.oy += p[1] - this.last[1];
@@ -144,7 +164,16 @@ export class Input {
       else this.startPaint();
     }
     if (this.mode === 'gesture') {
-      if (this.pointers.size === 0) this.mode = null;
+      if (this.pointers.size === 0) {
+        this.mode = null;
+        if (this.twisted && this.view.snapIso) this.view.snapIso();
+        this.twisted = false;
+      }
+      return;
+    }
+    if (this.mode === 'orbit') {
+      this.mode = null;
+      if (!this.free) this.view.snapIso(); // snap to the nearest isometric angle
       return;
     }
     if (wasPan && !this.moved && !cancelled && e.button === 0) {

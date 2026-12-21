@@ -528,3 +528,12 @@ button.wide { width: 100%; justify-content: center; border-color: var(--line); }
   .map-levels { grid-template-columns: 1fr 1fr; }
   .continue { font-size: 18px; }
 }
+
+/* 3D view: the WebGL canvas sits under the 2D canvas, which carries labels and input. */
+#board3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cam { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; z-index: 3; }
+.cam button { background: var(--panel); border-color: var(--line); min-width: 36px; justify-content: center; }
+#view-toggle .label { font-weight: 700; font-size: 12px; letter-spacing: 0.04em; }
+body:not([data-view="3d"]) .cam .only3d { display: none; }
+@media (max-width: 760px) { .cam { bottom: 8px; right: 8px; } }
+body:not([data-view="3d"]) .hint.only3d, body[data-view="3d"] .hint.only2d { display: none; }

@@ -47,7 +47,8 @@ const cellPos = (page, x, y) =>
   page.evaluate(([x, y]) => {
     const v = window.sparkloom.view;
     const r = v.canvas.getBoundingClientRect();
-    return [r.left + (x + 0.5) * v.cs + v.ox, r.top + (y + 0.5) * v.cs + v.oy];
+    const [sx, sy] = v.cellCenter(x, y);
+    return [r.left + sx, r.top + sy];
   }, [x, y]);
 
 // Real touch events through the DevTools protocol (supports several fingers).
@@ -253,30 +254,74 @@ async function touch(page, cdp, frames) {
     await ctx.close();
   }
 
-  // Benchmark: a 200-gate board on a mid-range phone profile (Pixel 7, CPU slowed 4x)
-  // holds at least 30fps while it runs. The view lowers its resolution to get there.
+  // Views: 3D by default, picking still lands on the right cell after the camera
+  // turns, the 2D choice is remembered, and no WebGL2 means the 2D board.
   {
+    const { ctx, page, errors } = await open(browser, base, VIEWPORTS[0].opts);
+    check((await page.evaluate(() => document.body.dataset.view)) === '3d', 'views: 3D block world by default');
+    await page.click('#board-btn');
+    await page.click('text=Clear board');
+    await page.keyboard.press('q'); // turn the camera a quarter
+    await page.waitForTimeout(500);
+    await page.click('[data-tool="and"]');
+    const [px, py] = await cellPos(page, 3, -2);
+    await page.mouse.click(px, py);
+    const placed = await page.evaluate(() => (window.sparkloom.grid.get(3, -2) || {}).type);
+    check(placed === 'and', `views: click places on the picked cell after turning the camera (${placed})`);
+    await page.keyboard.press('v');
+    check((await page.evaluate(() => document.body.dataset.view)) === '2d', 'views: V switches to the 2D board');
+    await page.reload();
+    await page.waitForTimeout(400);
+    check((await page.evaluate(() => document.body.dataset.view)) === '2d', 'views: the 2D choice is remembered');
+    check(errors.length === 0, `views: no console errors ${errors.join(' ')}`);
+    await ctx.close();
+    const nogl = await browser.newContext(VIEWPORTS[0].opts);
+    await nogl.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+        return type === 'webgl2' ? null : get.call(this, type, ...rest);
+      };
+    });
+    const p2 = await nogl.newPage();
+    const errs2 = [];
+    p2.on('pageerror', (e) => errs2.push(String(e)));
+    await p2.goto(base);
+    await p2.waitForTimeout(400);
+    check((await p2.evaluate(() => document.body.dataset.view)) === '2d' && errs2.length === 0, 'views: without WebGL2 the 2D board is used');
+    await nogl.close();
+  }
+
+  // Benchmark: a 200-gate board on a mid-range phone profile (Pixel 7, CPU slowed 4x)
+  // holds at least 30fps while it runs, in both views. Views lower their resolution to get there.
+  for (const mode of ['3d', '2d']) {
     const { ctx, page, errors } = await open(browser, base, { ...devices['Pixel 7'] });
-    await page.evaluate(async () => {
+    await page.evaluate(async (mode) => {
+      window.sparkloom.setViewMode(mode);
       const ex = await import('/src/core/examples.js');
       const ser = await import('/src/core/serialize.js');
       const { grid, meta } = ex.stressBoard();
       window.sparkloom.app.loadData(ser.boardToData(grid, meta));
       window.sparkloom.app.setSpeed(20);
-    });
+    }, mode);
     const cdp = await ctx.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    await page.waitForTimeout(3500); // let the view settle on a resolution
+    await page.waitForTimeout(4000); // let the view settle on a resolution
     const fps = await page.evaluate(() => new Promise((done) => {
       let n = 0;
       const t0 = performance.now();
       const f = () => (++n, performance.now() - t0 < 3000 ? requestAnimationFrame(f) : done(n / 3));
       requestAnimationFrame(f);
     }));
-    const ticking = await page.evaluate(() => window.sparkloom.app.playing);
+    const info = await page.evaluate(() => ({
+      playing: window.sparkloom.app.playing,
+      view: document.body.dataset.view,
+      quality: window.sparkloom.view.quality ?? 1,
+      boxes: window.sparkloom.view.n,
+    }));
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-    check(fps >= 30 && ticking, `perf: 200 gates at ${fps.toFixed(1)}fps on Pixel 7 with 4x CPU slowdown`);
-    check(errors.length === 0, 'perf: no console errors');
+    check(fps >= 30 && info.playing && info.view === mode,
+      `perf ${mode}: 200 gates at ${fps.toFixed(1)}fps on Pixel 7 with 4x CPU slowdown (resolution ×${info.quality}${info.boxes ? `, ${info.boxes} blocks in one draw` : ''})`);
+    check(errors.length === 0, `perf ${mode}: no console errors`);
     await ctx.close();
   }
 

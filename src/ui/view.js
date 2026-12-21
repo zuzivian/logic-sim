@@ -93,6 +93,11 @@ export class View {
     return CELL * this.zoom;
   }
 
+  // Screen position of a cell's centre.
+  cellCenter(x, y) {
+    return [(x + 0.5) * this.cs + this.ox, (y + 0.5) * this.cs + this.oy];
+  }
+
   cellAt(sx, sy) {
     return [Math.floor((sx - this.ox) / this.cs), Math.floor((sy - this.oy) / this.cs)];
   }

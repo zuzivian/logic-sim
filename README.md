@@ -5,6 +5,7 @@ springs, toggles, gates, delays and clocks, and watch the signal run along the
 wires. It's a static site with no backend, no accounts and no third-party
 requests.
 
+![Level 3 in the 3D block world: two levers feed an AND block, the trace glows amber and the lamp block lights](docs/screenshot-3d.png)
 ![The 4-bit adder mid-calculation: 15 + 1, with the carry halfway through its ripple and the readout showing the interim 01100](docs/screenshot-adder-mid.png)
 ![The Board panel over the full adder: examples, save on this device, and the saved-boards list](docs/screenshot-board.png)
 ![A solved challenge: NOT built from an XOR and a Spring, graded by the engine](docs/screenshot-challenge.png)
@@ -313,6 +314,31 @@ The core is pure and DOM-free, so `node:test` drives it directly.
 
 ### Rendering (`src/ui/`)
 
+- **Two views, one engine.** The default is a small voxel world
+  (`src/ui/view3d.js`, WebGL2, no dependencies). The flat 2D board
+  (`src/ui/view.js`) is a toggle (the **2D/3D** button or `V`). It's there for
+  accessibility and low-power devices, and it's used automatically where WebGL2
+  is missing. The choice is remembered. The simulation and input code are the
+  same under both views.
+- **Blocks.** Traces are low slabs. The lit part of a trace travels outward
+  from the driver, and small motes drift along live wires. Gates are blocks
+  with their name on the top face (turned with the camera so it stays
+  readable) and a nub on the front that lights with the output. Toggles are
+  levers that throw when flipped. Lamps are blocks that glow, and springs
+  pulse. Bridges arch one trace over the other, and displays show their hex
+  digit on top. The palette is our own: slate bodies, amber current, mint
+  power, plus each gate's accent colour.
+- **Camera.** Orthographic, orbiting a point on the ground. It snaps to
+  isometric quarter turns (`Q` / `Shift+Q`, the turn buttons, or Alt- or
+  middle-drag, which snaps back on release; hold Shift for a free angle). Two
+  fingers twist it on touch. A top-down toggle is also available. Clicks and
+  taps cast a ray onto the ground plane to pick a cell, so placing and erasing
+  work as in 2D.
+- **Speed.** Every block on screen goes into one instanced draw call (about
+  1,400 boxes for the 200-gate stress board). Labels, lamp halos, hover and
+  selection are drawn on the 2D canvas laid over the top, and the same adaptive
+  resolution applies.
+
 - One `<canvas>`, redrawn every `requestAnimationFrame`, sized for
   `devicePixelRatio`. Only visible cells are drawn, and traces are batched into a
   few `Path2D` strokes, so it holds 60fps.
@@ -372,7 +398,8 @@ src/ui/storage.js    guarded localStorage (autosave + named saves)
 src/core/intro.js    first-run intro checks (is it an AND gate yet?)
 src/ui/tour.js       first-run intro
 sw.js                offline service worker (npm run sw keeps it current)
-src/ui/view.js       canvas renderer
+src/ui/view.js       2D canvas renderer (fallback view)
+src/ui/view3d.js     3D voxel renderer (WebGL2, instanced)
 src/ui/input.js      pointer / wheel / touch
 test/engine.test.js  propagation, OR-ing, tick ordering, determinism
 test/gates.test.js   truth tables, facing, delay, clock, bridge, feedback loops
