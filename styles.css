@@ -687,3 +687,23 @@ body:not([data-view="3d"]) .hint.only3d, body[data-view="3d"] .hint.only2d { dis
   .continue .c-demo { width: 110px; height: 44px; }
   .strip > * { flex-basis: 180px; }
 }
+
+/* Guided first contracts: the tool (or Check) to press next pulses. */
+.guide-pulse { position: relative; box-shadow: 0 0 0 2px var(--amber), 0 0 18px rgba(255, 181, 71, 0.55) !important; animation: guidepulse 1.1s ease-in-out infinite; }
+@keyframes guidepulse { 50% { box-shadow: 0 0 0 4px rgba(255, 181, 71, 0.35), 0 0 26px rgba(255, 181, 71, 0.7); } }
+@media (prefers-reduced-motion: reduce) { .guide-pulse { animation: none; } }
+
+/* One-time mechanic bubbles (src/ui/coach.js) */
+.coach {
+  position: fixed; z-index: 80; pointer-events: none; max-width: 220px;
+  padding: 8px 12px; border-radius: 12px; background: var(--amber); color: #1a1406;
+  font-weight: 700; font-size: 14px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  animation: coachin 0.35s cubic-bezier(.2,.9,.3,1.3) both, coachbob 1.4s 0.35s ease-in-out infinite;
+}
+.coach::before { content: ''; position: absolute; width: 10px; height: 10px; background: var(--amber); transform: rotate(45deg); }
+.coach[data-side="right"]::before { left: -4px; top: calc(50% - 5px); }
+.coach[data-side="top"]::before { bottom: -4px; left: calc(var(--ax, 50%) - 5px); }
+.coach[data-side="bottom"]::before { top: -4px; left: calc(var(--ax, 50%) - 5px); }
+@keyframes coachin { from { opacity: 0; transform: scale(0.7); } }
+@keyframes coachbob { 50% { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .coach { animation: none; } }

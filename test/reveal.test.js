@@ -55,3 +55,16 @@ test('old saves: unlocks come from progress, no flood of "new!", no tutorial', (
   // a brand-new save is guided
   assert.equal(sanitize(null).guided, true);
 });
+
+test('every mechanic bubble is keyed for migration, and old saves skip them', async () => {
+  const { COACH_KEYS } = await import('../src/ui/coach.js');
+  const { MOMENT_KEYS } = await import('../src/core/reveal.js');
+  assert.deepEqual([...COACH_KEYS].sort(), [...MOMENT_KEYS].sort());
+  const { sanitize } = await import('../src/core/career.js');
+  const old = sanitize({ company: 'X', founder: 'Y', money: 10, owned: [], done: { wire: { paid: 100, metrics: {} } } });
+  migrate(old);
+  for (const k of MOMENT_KEYS) assert.ok(old.seen.includes(`m:${k}`), k);
+  const fresh = sanitize(null);
+  migrate(fresh);
+  assert.equal(fresh.seen.some((k) => k.startsWith('m:')), false);
+});
