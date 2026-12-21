@@ -623,3 +623,4 @@ body:not([data-view="3d"]) .hint.only3d, body[data-view="3d"] .hint.only2d { dis
 }
 @media (prefers-reduced-motion: reduce) { .level-banner.show { animation: none; opacity: 1; } }
 .level-banner.solved .lb-title { color: var(--amber); font-size: 30px; letter-spacing: 0.08em; }
+.glyph.ip { color: #6ff0c0; font-weight: 800; }

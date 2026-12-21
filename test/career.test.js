@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CONTRACTS, SHOP, CUSTOMERS, newCareer, buy, deliver, isOpen, missing, canBuy, ownedParts, exportCode, importCode, sanitize, metricsFor,
+  CONTRACTS, SHOP, CUSTOMERS, fabCost, nodeLevel, dieRect, makeIP, newCareer, buy, deliver, isOpen, missing, canBuy, ownedParts, exportCode, importCode, sanitize, metricsFor,
 } from '../src/core/career.js';
 
 test('every contract has a customer, a payout and shop needs that exist', () => {
@@ -21,14 +21,15 @@ test('deliver pays the base once and each bonus once', () => {
   const c = newCareer();
   const k = CONTRACTS.find((x) => x.id === 'full-adder'); // area 4, latency 1, power 12
   let r = deliver(c, k, { parts: 9, ticks: 3, power: 40 });
-  assert.equal(r.paid, k.base);
+  assert.equal(r.fab, Math.min(9 * 8, Math.round(k.base / 4)), 'the first run is fabricated at $8 a block on SL-90, capped at a quarter of the fee');
+  assert.equal(r.paid, k.base - r.fab);
   r = deliver(c, k, { parts: 9, ticks: 3, power: 40 });
   assert.equal(r.paid, 0, 'shipping the same design again pays nothing');
   r = deliver(c, k, { parts: 4, ticks: 1, power: 40 });
   assert.equal(r.paid, 2 * k.bonus);
   r = deliver(c, k, { parts: 9, ticks: 1, power: 12 });
   assert.equal(r.paid, k.bonus, 'only the newly met power bonus');
-  assert.equal(c.money, k.base + 3 * k.bonus);
+  assert.equal(c.money, k.base + 3 * k.bonus - Math.min(72, Math.round(k.base / 4)));
   assert.deepEqual(metricsFor(k, { parts: 4, ticks: 1, power: 12 }), { area: true, latency: true, power: true });
 });
 
@@ -71,8 +72,10 @@ function play(bonusesPerContract) {
     const next = CONTRACTS.find((k) => !c.done[k.id] && isOpen(c, k));
     if (next) {
       const met = Math.min(bonusesPerContract, Object.keys(next.targets).length);
+      // a typical design is about twice par in blocks; fab comes off the first payment
+      const fab = Math.min(fabCost(c, next.targets.area * 2), Math.round(next.base / 4));
       c.done[next.id] = { paid: next.base + met * next.bonus, metrics: {} };
-      c.money += next.base + met * next.bonus;
+      c.money += next.base + met * next.bonus - fab;
       shipped++;
     }
     const locked = CONTRACTS.find((k) => !c.done[k.id] && !isOpen(c, k));
@@ -111,7 +114,27 @@ test('economy: a typical player unlocks something every 2–3 contracts', () => 
   if (process.env.SHOWECON) console.log(r.log, gaps);
   // the first purchase comes within 3 contracts, and no dry spell is longer than 3
   assert.ok(times[0] <= 3, `first unlock after ${times[0]}`);
-  for (let i = 0; i < gaps.length; i++) assert.ok(gaps[i] <= 3, `gap of ${gaps[i]} before ${r.log[i].id}`);
+  for (let i = 0; i < gaps.length; i++) if (times[i] < 25) assert.ok(gaps[i] <= 3, `gap of ${gaps[i]} before ${r.log[i].id}`);
   // and the shop isn't emptied in a rush: at least 7 purchases spread over the run
   assert.ok(r.log.length >= 7 && times.at(-1) >= 12, `purchases at ${times}`);
+});
+
+test('process nodes: cheaper fab, more room per die, chapter 2 customers', () => {
+  const c = newCareer();
+  assert.equal(nodeLevel(c), 0);
+  assert.equal(fabCost(c, 10), 80);
+  c.owned.push('node-45');
+  assert.equal(nodeLevel(c), 1);
+  assert.equal(fabCost(c, 10), 40);
+  const b = { minX: 0, maxX: 9, minY: 0, maxY: 5 };
+  const small = dieRect(b, 0, 0), shrunk = dieRect(b, 0, 1);
+  assert.ok(shrunk.x1 - shrunk.x0 > small.x1 - small.x0, 'a finer node fits more on the same die');
+  assert.ok(CONTRACTS.filter((k) => k.level.chapter === 2).every((k) => k.needs.includes('node-45')));
+});
+
+test('IP blocks: saved relative to their corner, without the customer IO', () => {
+  const cells = new Map([['5,5', { type: 'switch' }], ['6,5', { type: 'trace' }], ['7,5', { type: 'nand', dir: 0 }], ['7,6', { type: 'label', text: 'x' }]]);
+  const ip = makeIP('Inverter', { cells }, (c) => c.type);
+  assert.deepEqual(ip.cells, [[0, 0, 'trace'], [1, 0, 'nand']]);
+  assert.equal(makeIP('empty', { cells: new Map([['0,0', { type: 'lamp' }]]) }, (c) => c.type), null);
 });

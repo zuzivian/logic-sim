@@ -1,7 +1,7 @@
 import { Grid } from './core/grid.js';
 import { Engine, TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, BUS_BITS, clampInt } from './core/engine.js';
 import { EXAMPLES } from './core/examples.js';
-import { boardToData, dataToBoard, packBoard, unpackBoard } from './core/serialize.js';
+import { boardToData, dataToBoard, packBoard, unpackBoard, encodeCell, decodeCell } from './core/serialize.js';
 import { View } from './ui/view.js';
 import { View3D, webgl2Available } from './ui/view3d.js';
 import { Moments, goalCells, chime, sound } from './ui/fx.js';
@@ -10,7 +10,7 @@ import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
 import { LEVELS, levelById } from './core/campaign.js';
 import {
-  CONTRACTS, CUSTOMERS, SHOP, contractById, newCareer, sanitize, ownedParts, isOpen, missing, canBuy, buy, deliver, dieSize, dieRect, benchLevel, exportCode, importCode,
+  CONTRACTS, CUSTOMERS, SHOP, NODES, IP_SLOTS, nodeLevel, hasIP, makeIP, contractById, newCareer, sanitize, ownedParts, isOpen, missing, canBuy, buy, deliver, dieSize, dieRect, benchLevel, exportCode, importCode,
 } from './core/career.js';
 import { drawAvatar, AVATAR_OPTIONS } from './ui/avatar.js';
 import { localDate, streak, logicCount } from './core/daily.js';
@@ -82,6 +82,18 @@ const app = {
       if (text.trim()) grid.set(x, y, { type: 'label', text: text.slice(0, 200) });
       else if (cell && cell.type === 'label') grid.remove(x, y);
       else return;
+    } else if (tool === 'ip') {
+      if (!first || !app.ipCells) return;
+      const k = activeContract();
+      const ok = allowedParts();
+      for (const [dx, dy, c] of app.ipCells) {
+        const tx = x + dx, ty = y + dy;
+        if (grid.get(tx, ty)) return toast('An IP block needs empty cells for its whole footprint.');
+        if (k && !ok.has(c.type)) return toast('This IP block uses a part you have not unlocked.');
+        if (k && app.die && (tx < app.die.x0 || tx > app.die.x1 || ty < app.die.y0 || ty > app.die.y1)) return toast('That IP block would hang off the die.');
+      }
+      for (const [dx, dy, c] of app.ipCells) grid.set(x + dx, y + dy, { ...c });
+      this.emit('place', 'ip');
     } else if (tool === 'erase') {
       grid.remove(x, y);
       if (this.selected && this.selected[0] === x && this.selected[1] === y) this.select(null);
@@ -331,7 +343,11 @@ const app = {
     }
   },
 
-  setTool(tool) {
+  setTool(tool, picked = false) {
+    if (tool === 'ip' && !picked) {
+      if (!hasIP(career)) return toast('IP blocks need the IP library from the tech shop.');
+      return ipDialog.open();
+    }
     if (activeContract() && PLACEABLE.has(tool) && !allowedParts().has(tool)) {
       toast('That part is locked. Buy it in the tech shop.');
       return;
@@ -488,12 +504,12 @@ function refreshLocks() {
     // the customer's starter decides the die's position and the parts it came with
     const g = k.level.build();
     app.starterTypes = [...new Set([...g.cells.values()].map((c) => c.type))];
-    app.die = dieRect(g.bounds(), dieSize(career));
+    app.die = dieRect(g.bounds(), dieSize(career), nodeLevel(career));
   }
   const ok = allowedParts();
   for (const b of document.querySelectorAll('[data-tool]')) {
     const t = b.dataset.tool;
-    const locked = !!k && PLACEABLE.has(t) && !ok.has(t);
+    const locked = (!!k && PLACEABLE.has(t) && !ok.has(t)) || (t === 'ip' && !hasIP(career));
     b.classList.toggle('locked', locked);
     if (locked) b.dataset.lockedTitle = 'Locked. Buy it in the tech shop on the home screen.';
   }
@@ -603,7 +619,7 @@ const home = {
     document.getElementById('hq-company').textContent = career.company || 'Your company';
     document.getElementById('hq-founder').textContent = career.founder ? `Founded by ${career.founder}` : '';
     const doneN = Object.keys(career.done).length;
-    document.getElementById('hq-stats').textContent = `${doneN} of ${CONTRACTS.length} contracts shipped · ${money(career.earned)} earned · ${career.owned.length} of ${SHOP.length} upgrades`;
+    document.getElementById('hq-stats').textContent = `${NODES[nodeLevel(career)].name} process · ${doneN} of ${CONTRACTS.length} contracts shipped · ${money(career.earned)} earned · ${career.owned.length} of ${SHOP.length} upgrades`;
     document.getElementById('contracts-count').textContent = `${doneN} / ${CONTRACTS.length}`;
 
     const next = CONTRACTS.find((k) => !career.done[k.id] && isOpen(career, k));
@@ -674,7 +690,7 @@ const home = {
           if (!buy(career, item.id)) return;
           saveCareer();
           this.render();
-          milestone(`${career.company || 'Your company'} unlocked ${item.name}!`);
+          milestone(item.node ? `${career.company || 'Your fab'} moved to the ${item.name.replace(' process', '')} process node!` : `${career.company || 'Your company'} unlocked ${item.name}!`);
         });
         card.append(btn);
       }
@@ -682,6 +698,58 @@ const home = {
     }
   },
 };
+
+// IP blocks: your saved designs, stamped back in as a group of cells.
+const ipDialog = {
+  el: document.getElementById('ip-dialog'),
+  open() {
+    const list = document.getElementById('ip-list');
+    list.replaceChildren();
+    if (!career.ip.length) {
+      list.append(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No IP blocks yet. Build something, then Board → Save this board as an IP block.' }));
+    }
+    career.ip.forEach((b, i) => {
+      const li = document.createElement('li');
+      li.append(
+        Object.assign(document.createElement('span'), { className: 's-name', textContent: b.name }),
+        Object.assign(document.createElement('span'), { className: 's-date', textContent: `${b.cells.length} cells` }),
+      );
+      const use = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Use', className: 'primary' });
+      use.addEventListener('click', () => {
+        try {
+          app.ipCells = b.cells.map(([dx, dy, code]) => [dx, dy, decodeCell(code)]);
+        } catch {
+          return toast('That IP block could not be read.');
+        }
+        view.stamp = app.ipCells;
+        this.el.close();
+        app.setTool('ip', true);
+        toast(`Stamping ${b.name}: click where its top-left corner goes.`);
+      });
+      const del = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Delete', className: 'danger' });
+      del.addEventListener('click', () => {
+        if (!confirm(`Delete the IP block “${b.name}”?`)) return;
+        career.ip.splice(i, 1);
+        saveCareer();
+        this.open();
+      });
+      li.append(use, del);
+      list.append(li);
+    });
+    if (!this.el.open) this.el.showModal();
+  },
+};
+document.getElementById('save-ip').addEventListener('click', () => {
+  if (!hasIP(career)) return toast('Saving IP blocks needs the IP library from the tech shop.');
+  if (career.ip.length >= IP_SLOTS) return toast(`Your IP library is full (${IP_SLOTS}). Delete one first.`);
+  const name = prompt('Name this IP block', app.meta.title || 'My block');
+  if (name === null) return;
+  const ip = makeIP(name.trim() || 'My block', grid, encodeCell);
+  if (!ip) return toast('There is nothing to save: an IP block is the parts and traces on the board.');
+  career.ip.push(ip);
+  saveCareer();
+  toast(`Saved “${ip.name}” to your IP library.`);
+});
 
 // Founder setup: company and founder names plus a blocky avatar.
 const founderDialog = {
@@ -975,7 +1043,7 @@ const challengeCard = {
       const met = Object.keys(k.targets).filter((m) => res.metrics[m]);
       const stars = Object.keys(k.targets).map((m) => `${res.metrics[m] ? '★' : '☆'} ${m}`).join('  ');
       this.el.querySelector('.ch-summary').textContent = res.paid
-        ? `★ Shipped! ${cust} paid ${money(res.paid)}. ${score}.`
+        ? `★ Shipped! ${cust} paid ${money(res.paid)}${res.fab ? ` after ${money(res.fab)} fab on ${NODES[nodeLevel(career)].name}` : ''}. ${score}.`
         : `★ Passes again: ${score}. No new bonus this time.`;
       const learned = this.el.querySelector('.ch-learned');
       learned.hidden = false;

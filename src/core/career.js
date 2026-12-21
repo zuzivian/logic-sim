@@ -14,17 +14,31 @@ export const DIES = [
   { name: 'Large die', w: 48, h: 36 },
 ];
 
+// Process nodes: the big progression tier. Each shrink makes every block
+// cheaper to fabricate and smaller (so more fits on a die), and opens
+// tougher, better-paying customers. Fictional node names.
+export const NODES = [
+  { name: 'SL-90', fab: 8, scale: 1 },
+  { name: 'SL-45', fab: 4, scale: 1.25 },
+  { name: 'SL-16', fab: 2, scale: 1.5 },
+  { name: 'SL-7', fab: 1, scale: 2 },
+];
+
 export const SHOP = [
-  { id: 'gates', name: 'Gate library', desc: 'NOT, AND and OR blocks. No more building everything from NAND.', parts: ['not', 'and', 'or'], cost: 300 },
-  { id: 'xor', name: 'XOR and Spring', desc: 'An XOR block and an always-on power source.', parts: ['xor', 'source'], cost: 420 },
-  { id: 'die-m', name: 'Medium die', desc: '32 × 24 cells of room. Adders need the space.', die: 1, cost: 520 },
-  { id: 'bridge', name: 'Bridges', desc: 'Let two traces cross without joining.', parts: ['bridge'], cost: 380 },
-  { id: 'bench-pro', name: 'Pro test bench', desc: 'See every test vector, plus area, latency and power, before you ship.', bench: 1, cost: 450 },
-  { id: 'timing', name: 'Timing kit', desc: 'Delay lines and clocks.', parts: ['delay', 'clock'], cost: 900 },
-  { id: 'memory', name: 'Memory cells', desc: 'SR latches and D flip-flops.', parts: ['latch', 'dff'], cost: 1300 },
-  { id: 'bus', name: 'Buses and displays', desc: 'Multi-bit buses, join and split taps, hex displays.', parts: ['bus', 'join', 'split', 'display'], cost: 1700 },
-  { id: 'bench-lab', name: 'Lab test bench', desc: 'Your design is re-verified live on every edit.', bench: 2, cost: 1600, requires: 'bench-pro' },
-  { id: 'die-l', name: 'Large die', desc: '48 × 36 cells for the big designs.', die: 2, cost: 2400, requires: 'die-m' },
+  { id: 'gates', name: 'Gate library', desc: 'NOT, AND and OR blocks. No more building everything from NAND.', parts: ['not', 'and', 'or'], cost: 250 },
+  { id: 'xor', name: 'XOR and Spring', desc: 'An XOR block and an always-on power source.', parts: ['xor', 'source'], cost: 300 },
+  { id: 'die-m', name: 'Medium die', desc: '32 × 24 cells of room. Adders need the space.', die: 1, cost: 350 },
+  { id: 'bridge', name: 'Bridges', desc: 'Let two traces cross without joining.', parts: ['bridge'], cost: 250 },
+  { id: 'bench-pro', name: 'Pro test bench', desc: 'See every test vector, plus area, latency and power, before you ship.', bench: 1, cost: 400 },
+  { id: 'timing', name: 'Timing kit', desc: 'Delay lines and clocks.', parts: ['delay', 'clock'], cost: 550 },
+  { id: 'memory', name: 'Memory cells', desc: 'SR latches and D flip-flops.', parts: ['latch', 'dff'], cost: 550 },
+  { id: 'bus', name: 'Buses and displays', desc: 'Multi-bit buses, join and split taps, hex displays.', parts: ['bus', 'join', 'split', 'display'], cost: 900 },
+  { id: 'bench-lab', name: 'Lab test bench', desc: 'Your design is re-verified live on every edit.', bench: 2, cost: 1400, requires: 'bench-pro' },
+  { id: 'die-l', name: 'Large die', desc: '48 × 36 cells for the big designs.', die: 2, cost: 2000, requires: 'die-m' },
+  { id: 'ip', name: 'IP library', desc: 'Save any design as a reusable IP block and stamp it into later chips.', ip: true, cost: 600 },
+  { id: 'node-45', name: 'SL-45 process', desc: 'Half the fab cost per block, 25% more room per die, and the memory and timing customers.', node: 1, cost: 800 },
+  { id: 'node-16', name: 'SL-16 process', desc: 'Fab cost down again and 50% more room per die.', node: 2, cost: 3500, requires: 'node-45' },
+  { id: 'node-7', name: 'SL-7 process', desc: 'The leading edge: fab cost of $1 a block and twice the room.', node: 3, cost: 8000, requires: 'node-16' },
 ];
 
 export const CUSTOMERS = {
@@ -79,10 +93,12 @@ const POWER = {
   'show-number': 52, echo: 9, 'toggle-ff': 4, presses: 7, shift: 12, slots: 14, hold: 16, reverse: 78,
 };
 
-export const basePay = (n) => Math.round((100 * 1.13 ** (n - 1)) / 10) * 10;
+export const basePay = (n) => Math.round((100 * 1.15 ** (n - 1)) / 10) * 10;
 
 export const CONTRACTS = LEVELS.map((l) => {
-  const [customer, needs, order] = ORDERS[l.id];
+  const [customer, orderNeeds, order] = ORDERS[l.id];
+  // chapter 2 customers want the finer process
+  const needs = l.chapter === 2 ? [...orderNeeds, 'node-45'] : orderNeeds;
   const base = basePay(l.number);
   const bonus = Math.round(base * 0.25 / 10) * 10;
   const targets = { area: l.par.gates };
@@ -101,8 +117,9 @@ export function dieFor(bounds) {
 }
 
 // The die rectangle for a starter board, in cells (inclusive).
-export function dieRect(bounds, size) {
-  const d = DIES[size];
+export function dieRect(bounds, size, node = 0) {
+  const k = NODES[node].scale;
+  const d = { w: Math.round(DIES[size].w * k), h: Math.round(DIES[size].h * k) };
   const cx = bounds ? Math.floor((bounds.minX + bounds.maxX) / 2) : 0;
   const cy = bounds ? Math.floor((bounds.minY + bounds.maxY) / 2) : 0;
   const x0 = cx - Math.floor((d.w - 1) / 2), y0 = cy - Math.floor((d.h - 1) / 2);
@@ -118,12 +135,15 @@ export function newCareer() {
     money: 0,
     earned: 0,
     owned: [], // shop item ids
+    ip: [], // saved IP blocks
     done: {}, // contract id -> { paid, metrics: {area, latency, power} }
   };
 }
 
 export const ownedParts = (c) => [...START_PARTS, ...SHOP.filter((s) => c.owned.includes(s.id)).flatMap((s) => s.parts || [])];
 export const dieSize = (c) => Math.max(0, ...SHOP.filter((s) => c.owned.includes(s.id) && s.die).map((s) => s.die));
+export const nodeLevel = (c) => Math.max(0, ...SHOP.filter((s) => c.owned.includes(s.id) && s.node).map((s) => s.node));
+export const hasIP = (c) => c.owned.includes('ip');
 export const benchLevel = (c) => Math.max(0, ...SHOP.filter((s) => c.owned.includes(s.id) && s.bench).map((s) => s.bench));
 
 export const missing = (c, contract) => contract.needs.filter((id) => !c.owned.includes(id));
@@ -155,19 +175,33 @@ export function metricsFor(contract, { parts, ticks, power }) {
 
 export const valueOf = (contract, m) => contract.base + contract.bonus * ['area', 'latency', 'power'].filter((k) => m[k]).length;
 
-// Ship a passing design: pays the base the first time, and any newly met
-// bonuses (each bonus is paid once). Returns what was paid now.
+// Fabricating the first production run costs per block, cheaper on finer nodes.
+export const fabCost = (c, parts) => parts * NODES[nodeLevel(c)].fab;
+
+// Ship a passing design: pays the base the first time (less the fab cost),
+// and any newly met bonuses (each bonus is paid once). Returns what was paid now.
 export function deliver(c, contract, result) {
   const m = metricsFor(contract, result);
   const prev = c.done[contract.id];
   const best = prev ? { ...prev.metrics } : {};
   for (const k of ['area', 'latency', 'power']) if (m[k]) best[k] = true;
   const total = valueOf(contract, best);
-  const paid = total - (prev ? prev.paid : 0);
+  const fab = prev ? 0 : Math.min(fabCost(c, result.parts || 0), Math.round(contract.base / 4));
+  const paid = total - (prev ? prev.paid : 0) - fab;
   c.done[contract.id] = { paid: total, metrics: best };
   c.money += paid;
   c.earned += paid;
-  return { paid, metrics: m, first: !prev };
+  return { paid, fab, metrics: m, first: !prev };
+}
+
+// IP blocks: your own designs, saved as cells relative to their top-left.
+export const IP_SLOTS = 8;
+export const IP_IO = ['switch', 'lamp', 'display', 'label'];
+export function makeIP(name, grid, encode) {
+  const cells = [...grid.cells].filter(([, c]) => !IP_IO.includes(c.type)).map(([k, c]) => [...k.split(',').map(Number), c]);
+  if (!cells.length) return null;
+  const x0 = Math.min(...cells.map((c) => c[0])), y0 = Math.min(...cells.map((c) => c[1]));
+  return { name: String(name).slice(0, 40) || 'IP block', cells: cells.map(([x, y, c]) => [x - x0, y - y0, encode(c)]) };
 }
 
 // Save codes: base64url JSON, for moving a career between browsers.
@@ -200,6 +234,12 @@ export function sanitize(raw) {
   c.money = Number.isFinite(raw.money) ? Math.max(0, Math.round(raw.money)) : 0;
   c.earned = Number.isFinite(raw.earned) ? Math.max(0, Math.round(raw.earned)) : c.money;
   c.owned = Array.isArray(raw.owned) ? raw.owned.filter((id) => SHOP.some((s) => s.id === id)) : [];
+  if (Array.isArray(raw.ip)) {
+    c.ip = raw.ip.slice(0, IP_SLOTS).filter((b) => b && Array.isArray(b.cells)).map((b) => ({
+      name: str(b.name) || 'IP block',
+      cells: b.cells.filter((e) => Array.isArray(e) && Number.isInteger(e[0]) && Number.isInteger(e[1]) && e[0] >= 0 && e[1] >= 0 && e[0] < 64 && e[1] < 64 && typeof e[2] === 'string').slice(0, 2000),
+    }));
+  }
   if (raw.done && typeof raw.done === 'object') {
     for (const [id, d] of Object.entries(raw.done)) {
       if (!contractById(id) || !d || typeof d !== 'object') continue;

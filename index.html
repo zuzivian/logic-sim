@@ -155,6 +155,10 @@
         <span class="label">Display</span><kbd>7</kbd>
       </button>
       <hr>
+      <button data-tool="ip" title="IP block: stamp one of your saved designs (needs the IP library)">
+        <span class="glyph ip">IP</span>
+        <span class="label">IP</span>
+      </button>
       <button data-tool="label" title="Label: tap to write a note on the board (K)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M12 6v13M9 19h6"/></svg>
         <span class="label">Label</span><kbd>K</kbd>
@@ -298,10 +302,24 @@
       <section>
         <h3>Make a level</h3>
         <button id="make-level" type="button" class="wide">Make a level from this board…</button>
+        <button id="save-ip" type="button" class="wide">Save this board as an IP block…</button>
         <p class="note">Build a working solution with toggles and lamps, then turn it into a level anyone can play from a link.</p>
       </section>
       <section class="dlg-foot">
         <button id="clear" type="button" class="danger">Clear board</button>
+      </section>
+    </form>
+  </dialog>
+
+  <dialog id="ip-dialog" aria-labelledby="ip-title">
+    <form method="dialog" class="dlg">
+      <header class="dlg-head">
+        <h2 id="ip-title">IP blocks</h2>
+        <button value="close" aria-label="Close">✕</button>
+      </header>
+      <section>
+        <ul id="ip-list" class="saves"></ul>
+        <p class="note">Pick a block, then click the board to stamp it (its top-left corner goes where you click). Save new blocks from Board → Save this board as an IP block.</p>
       </section>
     </form>
   </dialog>

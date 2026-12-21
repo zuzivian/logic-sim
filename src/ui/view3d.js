@@ -640,7 +640,13 @@ export class View3D {
       }
     }
     const solid = this.n;
-    if (this.hover && this.tool !== 'hand' && this.tool !== 'erase' && this.tool !== 'trace' && this.tool !== 'bus' && this.tool !== 'label') {
+    if (this.hover && this.tool === 'ip' && this.stamp) {
+      for (const [dx, dy, c] of this.stamp) {
+        const x = this.hover[0] + dx, y = this.hover[1] + dy;
+        if (c.type === 'trace' || c.type === 'bus' || c.type === 'bridge') this.box(x + 0.5, 0.07, y + 0.5, 0.5, 0.12, 0.5, c.type === 'bus' ? C.busOn : C.traceOn, 0.6);
+        else this.addPart(c, null, x, y, now, windowMs, true);
+      }
+    } else if (this.hover && this.tool !== 'hand' && this.tool !== 'erase' && this.tool !== 'trace' && this.tool !== 'bus' && this.tool !== 'label') {
       this.addPart({ type: this.tool, on: false, ...this.ghost }, null, this.hover[0], this.hover[1], now, windowMs, true);
     }
 

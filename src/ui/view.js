@@ -742,6 +742,20 @@ export class View {
       ctx.stroke();
     }
     ctx.restore();
+    if (tool === 'ip' && this.stamp) {
+      // an IP block: its whole footprint, see-through
+      for (const [dx, dy, c] of this.stamp) {
+        const gx = sx + dx * cs, gy = sy + dy * cs;
+        if (c.type === 'trace' || c.type === 'bus' || c.type === 'bridge') {
+          ctx.save();
+          ctx.globalAlpha = 0.45;
+          ctx.fillStyle = c.type === 'bus' ? PALETTE.busOn : PALETTE.traceOn;
+          ctx.fillRect(gx + cs * 0.38, gy + cs * 0.38, cs * 0.24, cs * 0.24);
+          ctx.restore();
+        } else this.drawComponent(c, null, x + dx, y + dy, gx, gy, cs, now, windowMs, 0.45);
+      }
+      return;
+    }
     if (!cell && tool !== 'hand' && tool !== 'erase') {
       if (tool === 'trace' || tool === 'bridge' || tool === 'bus') {
         ctx.save();
