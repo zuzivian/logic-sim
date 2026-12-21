@@ -39,6 +39,7 @@ async function open(browser, base, opts) {
   page.on('dialog', (d) => d.accept());
   await page.goto(base);
   await page.waitForTimeout(400);
+  if (await page.isVisible('#home')) await page.click('#go-sandbox'); // most checks want the board
   return { ctx, page, errors };
 }
 
@@ -84,7 +85,9 @@ async function touch(page, cdp, frames) {
     await page.click('#board-btn');
     const dlg = await page.evaluate(() => document.querySelector('dialog').getBoundingClientRect());
     check(dlg.left >= 0 && dlg.right <= m.vw && dlg.top >= 0 && dlg.bottom <= m.vh, `${vp.name}: Board dialog fits`);
-    await page.click('.level >> nth=14');
+    await page.keyboard.press('Escape');
+    await page.click('#home-btn');
+    await page.click('.tile >> nth=14');
     await page.waitForTimeout(200);
     const card = await page.evaluate(() => document.getElementById('challenge').getBoundingClientRect());
     check(card.height < m.canvas * 0.75, `${vp.name}: level card leaves the board visible`);
@@ -155,6 +158,38 @@ async function touch(page, cdp, frames) {
     await ctx.close();
   }
 
+  // Home: progress kept in localStorage drives the stars and the Continue button.
+  for (const vp of [VIEWPORTS[0], VIEWPORTS[1]]) {
+    const ctx = await browser.newContext(vp.opts);
+    await ctx.addInitScript(() => {
+      localStorage.setItem('sparkloom.tour.v1', '1');
+      localStorage.setItem('sparkloom.campaign.v1', JSON.stringify(['wire', 'not', 'and']));
+      localStorage.setItem('sparkloom.best.v1', JSON.stringify({ wire: { parts: 0, ticks: 1 }, not: { parts: 3, ticks: 3 }, and: { parts: 1, ticks: 2 } }));
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(base);
+    await page.waitForTimeout(400);
+    const stars = await page.textContent('#stars');
+    check(stars === '6 / 75 ★', `home (${vp.name}): stars from saved progress (${stars})`);
+    const cont = await page.textContent('#continue .c-title');
+    check(/Level 4/.test(cont), `home (${vp.name}): Continue resumes the next unsolved level (${cont})`);
+    const scroll = await page.evaluate(() => {
+      const h = document.getElementById('home');
+      return h.scrollWidth - h.clientWidth;
+    });
+    check(scroll <= 0, `home (${vp.name}): no sideways scroll`);
+    await page.click('#continue');
+    await page.waitForTimeout(200);
+    const at = await page.evaluate(() => window.sparkloom.app.meta.challenge);
+    check(at === 'or' && (await page.isHidden('#home')), `home (${vp.name}): Continue opens level 4`);
+    await page.click('#home-btn');
+    check(await page.isVisible('#home'), `home (${vp.name}): the Map button returns to the map`);
+    check(errors.length === 0, `home (${vp.name}): no console errors`);
+    await ctx.close();
+  }
+
   // First run: the intro goes from an empty board to a working AND gate, then level 1.
   {
     const ctx = await browser.newContext(VIEWPORTS[0].opts);
@@ -164,7 +199,10 @@ async function touch(page, cdp, frames) {
     await page.goto(base);
     await page.waitForTimeout(400);
     const stepText = () => page.textContent('#tour .tour-step');
-    check(!(await page.isHidden('#tour')) && /1 of 6/.test(await stepText()), 'intro: shows on first visit');
+    check(await page.isVisible('#home'), 'home: the campaign map is the landing page');
+    check(/Start playing/.test(await page.textContent('#continue')), 'home: first visit offers Start playing');
+    await page.click('#continue');
+    check(!(await page.isHidden('#tour')) && /1 of 6/.test(await stepText()), 'intro: starts from the map');
     const t0 = Date.now();
     await page.click('#tour .tour-next'); // Start: empty board
     check(await page.evaluate(() => window.sparkloom.grid.cells.size === 0), 'intro: starts on an empty board');

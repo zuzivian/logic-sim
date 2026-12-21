@@ -55,6 +55,10 @@
     </div>
 
     <div class="board-actions">
+      <button id="home-btn" title="Campaign map (M)" aria-label="Campaign map">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5l5.5-2.5 6 2.5 5.5-2.5v13.5l-5.5 2.5-6-2.5-5.5 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+        <span class="label">Map</span>
+      </button>
       <button id="board-btn" title="Examples, saved boards, clear" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 9h17M9 9v11"/></svg>
         <span class="label">Board</span>
@@ -190,20 +194,40 @@
   </main>
   </div>
 
+  <section id="home" class="home" aria-labelledby="home-title" hidden>
+    <div class="home-inner">
+      <header class="home-head">
+        <div class="brand big">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 16h10V8h12" /><circle cx="24" cy="22" r="4" /></svg>
+          <h1 id="home-title">Sparkloom</h1>
+        </div>
+        <span id="stars" class="stars home-stars"></span>
+      </header>
+      <p class="home-tag">Wire up logic, one level at a time. Every level is graded by the simulator, and beating par earns extra stars.</p>
+      <button id="continue" type="button" class="continue primary">
+        <span class="c-kicker"></span>
+        <span class="c-title"></span>
+      </button>
+      <div id="map" class="map"></div>
+      <nav class="more" aria-label="More ways to play">
+        <h2>More</h2>
+        <div class="more-grid">
+          <button id="go-sandbox" type="button"><b>Sandbox</b><span>Free build, examples, saved boards</span></button>
+          <button id="daily-btn" type="button"><b>Puzzle of the day</b><span id="daily-sub"></span></button>
+          <a href="gallery.html" class="btn"><b>Gallery</b><span>Curated circuits to open and poke</span></a>
+          <button id="go-maker" type="button"><b>Level maker</b><span>Turn a board into a level for a friend</span></button>
+        </div>
+        <p class="note">Progress is kept in this browser only. Nothing leaves your device.</p>
+      </nav>
+    </div>
+  </section>
+
   <dialog id="board-dialog" aria-labelledby="board-title">
     <form method="dialog" class="dlg">
       <header class="dlg-head">
         <h2 id="board-title">Board</h2>
         <button value="close" aria-label="Close">✕</button>
       </header>
-      <section>
-        <button id="daily-btn" type="button" class="daily">
-          <span class="daily-title">Puzzle of the day</span>
-          <span id="daily-sub" class="daily-sub"></span>
-        </button>
-        <h3>Campaign <span id="stars" class="stars"></span></h3>
-        <div class="levels" id="challenges"></div>
-      </section>
       <section>
         <h3>Examples <a class="gallery-link" href="gallery.html">Browse the gallery →</a></h3>
         <div class="examples" id="examples"></div>

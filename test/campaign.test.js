@@ -1,6 +1,7 @@
 import { test } from 'node:test';
+import { logicCount } from '../src/core/daily.js';
 import assert from 'node:assert/strict';
-import { LEVELS, levelById } from '../src/core/campaign.js';
+import { LEVELS, levelById, starsFor } from '../src/core/campaign.js';
 import { parseLayout } from '../src/core/layout.js';
 import { adderN, halfAdder, fullAdder, register4, busDisplay, counterDisplay } from '../src/core/examples.js';
 
@@ -74,6 +75,10 @@ for (const level of CH1) {
     const solved = SOLUTIONS[level.id](level.build());
     const r = level.check(solved);
     assert.equal(r.pass, true, r.details.filter((d) => !d.ok).map((d) => d.text).join('; '));
+    const gates = logicCount(solved);
+    // Par is what the reference solution scores; it must stay reachable.
+    assert.ok(level.par && gates <= level.par.gates, `${level.id}: ${gates} gates vs par ${level.par && level.par.gates}`);
+    assert.equal(level.par.ticks, r.ticks ? Math.max(level.par.ticks, r.ticks) : undefined, `${level.id}: ticks ${r.ticks} vs par ${level.par.ticks}`);
   });
 }
 
@@ -131,4 +136,16 @@ test('levels report a tick score: how long the outputs take to settle', () => {
 
 test('every campaign level has a "what you learned" line', () => {
   for (const l of CH1) assert.ok(typeof l.learned === 'string' && l.learned.length > 20, l.id);
+});
+
+test('stars: solve, par gates, par ticks', () => {
+  const full = levelById('full-adder'); // par 4 gates, 1 tick
+  assert.equal(starsFor(full, undefined), 0);
+  assert.equal(starsFor(full, { parts: 6, ticks: 1 }), 1);
+  assert.equal(starsFor(full, { parts: 4, ticks: 2 }), 2);
+  assert.equal(starsFor(full, { parts: 3, ticks: 1 }), 3);
+  const blink = levelById('blinker'); // no tick score: par gates gives all three
+  assert.equal(starsFor(blink, { parts: 3 }), 3);
+  assert.equal(starsFor(blink, { parts: 4 }), 1);
+  for (const l of LEVELS) assert.ok(Number.isInteger(l.par.gates), l.id);
 });

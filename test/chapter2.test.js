@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { logicCount } from '../src/core/daily.js';
 import assert from 'node:assert/strict';
 import { LEVELS, levelById, CHAPTERS } from '../src/core/campaign.js';
 import { IO2 } from '../src/core/chapter2.js';
@@ -99,8 +100,13 @@ test('chapter 2 has 10 levels after chapter 1, each with a brief, hint and lesso
 for (const level of CH2) {
   test(`level ${level.number} (${level.id}): starter fails, a solution passes`, () => {
     assert.equal(level.check(level.build()).pass, false, 'starter must not be pre-solved');
-    const r = level.check(SOLUTIONS[level.id](level.build()));
+    const solved = SOLUTIONS[level.id](level.build());
+    const r = level.check(solved);
     assert.equal(r.pass, true, r.details.filter((d) => !d.ok).map((d) => d.text).join('; '));
+    const gates = logicCount(solved);
+    // Par is what the reference solution scores; it must stay reachable.
+    assert.ok(level.par && gates <= level.par.gates, `${level.id}: ${gates} gates vs par ${level.par && level.par.gates}`);
+    assert.equal(level.par.ticks, r.ticks ? Math.max(level.par.ticks, r.ticks) : undefined, `${level.id}: ticks ${r.ticks} vs par ${level.par.ticks}`);
   });
 }
 

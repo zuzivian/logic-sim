@@ -6,7 +6,7 @@ import { View } from './ui/view.js';
 import { Input } from './ui/input.js';
 import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
-import { LEVELS, levelById, CHAPTERS } from './core/campaign.js';
+import { LEVELS, levelById, CHAPTERS, starsFor } from './core/campaign.js';
 import { localDate, streak, logicCount } from './core/daily.js';
 import { customLevel } from './core/custom.js';
 import { Maker } from './ui/maker.js';
@@ -392,46 +392,106 @@ function markSolved(id) {
     /* storage blocked: the badge just won't persist */
   }
 }
-function renderChallenges() {
-  const today = localDate();
-  const solvedDaily = dailySolved();
-  const n = streak(solvedDaily, today);
-  document.getElementById('daily-sub').textContent =
-    (solvedDaily[today] !== undefined ? `★ solved with ${solvedDaily[today]} parts` : 'new today') +
-    (n ? ` · ${n}-day streak` : '');
-  challengesBox.replaceChildren();
-  const solved = solvedSet();
-  const next = LEVELS.find((l) => !solved.has(l.id));
-  document.getElementById('stars').textContent = `${LEVELS.filter((l) => solved.has(l.id)).length} / ${LEVELS.length} ★`;
-  for (const ch of LEVELS) {
-    const chapter = CHAPTERS.find((c) => c.n === ch.chapter);
-    if (chapter && LEVELS.find((l) => l.chapter === ch.chapter) === ch) {
-      const done = LEVELS.filter((l) => l.chapter === ch.chapter && solved.has(l.id)).length;
-      const total = LEVELS.filter((l) => l.chapter === ch.chapter).length;
-      challengesBox.append(
-        Object.assign(document.createElement('h4'), { className: 'chapter', textContent: `Chapter ${chapter.n} · ${chapter.name} · ${done}/${total} ★` }),
-      );
+// The home screen is the campaign map: chapters, level tiles with stars, and
+// a Continue button for the next unsolved level.
+const home = {
+  el: document.getElementById('home'),
+  get open() {
+    return !this.el.hidden;
+  },
+  show() {
+    this.render();
+    this.el.hidden = false;
+    document.body.classList.add('at-home');
+  },
+  hide() {
+    this.el.hidden = true;
+    document.body.classList.remove('at-home');
+    view.resize();
+  },
+  // Open a level, keeping work in progress if the board already holds it.
+  play(id) {
+    if (app.meta.challenge !== id) {
+      if (app.editedSinceLoad && grid.cells.size && !app.meta.challenge && !confirm('Leave this sandbox board? Save it first to keep it.')) return;
+      app.loadChallenge(id);
     }
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'level';
-    const star = Object.assign(document.createElement('span'), { className: 'star', textContent: solved.has(ch.id) ? '★' : '☆' });
-    const num = Object.assign(document.createElement('span'), { className: 'num', textContent: String(ch.number) });
-    const name = Object.assign(document.createElement('span'), { className: 'lname', textContent: ch.name });
-    b.append(num, name, star);
-    const bs = bestScores()[ch.id];
-    b.title = bs ? `${ch.brief}\nBest: ${bs.parts} gates${bs.ticks ? `, ${bs.ticks} ticks` : ''}` : ch.brief;
-    b.setAttribute('aria-label', `Level ${ch.number}: ${ch.name}${solved.has(ch.id) ? ', solved' : ''}`);
-    if (solved.has(ch.id)) b.classList.add('solved');
-    if (ch === next) b.classList.add('next');
-    b.addEventListener('click', () => {
-      if (app.editedSinceLoad && grid.cells.size && !confirm('Replace this board? Save it first to keep it.')) return;
-      app.loadChallenge(ch.id);
-      dialog.close();
-    });
-    challengesBox.append(b);
-  }
-}
+    this.hide();
+    app.fit();
+  },
+  render() {
+    const today = localDate();
+    const solvedDaily = dailySolved();
+    const n = streak(solvedDaily, today);
+    document.getElementById('daily-sub').textContent =
+      (solvedDaily[today] !== undefined ? `★ solved with ${solvedDaily[today]} parts` : 'A new one every day') + (n ? ` · ${n}-day streak` : '');
+    const solved = solvedSet();
+    const best = bestScores();
+    const stars = (l) => (solved.has(l.id) ? Math.max(1, starsFor(l, best[l.id])) : 0);
+    const total = LEVELS.reduce((t, l) => t + stars(l), 0);
+    document.getElementById('stars').textContent = `${total} / ${LEVELS.length * 3} ★`;
+    const next = LEVELS.find((l) => !solved.has(l.id));
+    const cont = document.getElementById('continue');
+    const first = !tour.seen() && !solved.size;
+    cont.querySelector('.c-kicker').textContent = first ? 'New here? A one-minute intro, then level 1' : next ? (solved.size ? 'Continue' : 'Start') : 'Every level solved';
+    cont.querySelector('.c-title').textContent = first ? 'Start playing' : next ? `Level ${next.number} · ${next.name}` : 'Try the puzzle of the day';
+    cont.onclick = () => {
+      if (first) {
+        this.hide();
+        tour.start({ fromHome: true });
+      } else if (next) this.play(next.id);
+      else document.getElementById('daily-btn').click();
+    };
+    const map = document.getElementById('map');
+    map.replaceChildren();
+    for (const chapter of CHAPTERS) {
+      const levels = LEVELS.filter((l) => l.chapter === chapter.n);
+      const got = levels.reduce((t, l) => t + stars(l), 0);
+      const sec = document.createElement('section');
+      const h = document.createElement('h2');
+      h.append(
+        Object.assign(document.createElement('span'), { textContent: `Chapter ${chapter.n} · ${chapter.name}` }),
+        Object.assign(document.createElement('span'), { textContent: `${got} / ${levels.length * 3} ★` }),
+      );
+      const box = Object.assign(document.createElement('div'), { className: 'map-levels' });
+      for (const l of levels) {
+        const k = stars(l);
+        const bs = best[l.id];
+        const t = Object.assign(document.createElement('button'), { type: 'button', className: 'tile' });
+        if (k) t.classList.add('solved');
+        if (l === next) t.classList.add('next');
+        const st = Object.assign(document.createElement('span'), { className: 't-stars' });
+        st.append(Object.assign(document.createElement('b'), { textContent: '★'.repeat(k) }), '☆'.repeat(3 - k));
+        const par = `par ${l.par.gates}`;
+        const foot = Object.assign(document.createElement('span'), { className: 't-foot' });
+        foot.append(st, Object.assign(document.createElement('span'), { textContent: bs ? `${bs.parts} / ${par}` : par }));
+        t.append(
+          Object.assign(document.createElement('span'), { className: 't-num', textContent: `Level ${l.number}` }),
+          Object.assign(document.createElement('span'), { className: 't-name', textContent: l.name }),
+          foot,
+        );
+        const ticks = (n) => `${n} tick${n === 1 ? '' : 's'}`;
+        t.title = `${l.brief}\nPar: ${l.par.gates} gate${l.par.gates === 1 ? '' : 's'}${l.par.ticks ? `, settles in ${ticks(l.par.ticks)}` : ''}` +
+          (bs ? `\nBest: ${bs.parts} gate${bs.parts === 1 ? '' : 's'}${bs.ticks ? `, ${ticks(bs.ticks)}` : ''}` : '') +
+          '\n★ solve · ★★ at par gates · ★★★ par gates and ticks';
+        t.setAttribute('aria-label', `Level ${l.number}: ${l.name}, ${k} of 3 stars${l === next ? ', up next' : ''}`);
+        t.addEventListener('click', () => this.play(l.id));
+        box.append(t);
+      }
+      sec.append(h, box);
+      map.append(sec);
+    }
+  },
+};
+document.getElementById('home-btn').addEventListener('click', () => home.show());
+document.getElementById('go-sandbox').addEventListener('click', () => {
+  if (app.meta.challenge) app.loadExample('gallery'); // leave the level; the sandbox starts on the example board
+  home.hide();
+});
+document.getElementById('go-maker').addEventListener('click', () => {
+  home.hide();
+  maker.open();
+});
+
 const savesList = document.getElementById('saves');
 function renderSaves() {
   savesList.replaceChildren();
@@ -492,7 +552,6 @@ saveName.addEventListener('keydown', (e) => {
 });
 document.getElementById('board-btn').addEventListener('click', () => {
   renderSaves();
-  renderChallenges();
   dialog.showModal();
 });
 function clearBoard() {
@@ -609,8 +668,8 @@ const challengeCard = {
       learned.textContent = ch.learned ? `What you learned: ${ch.learned}` : '';
       const next = LEVELS[ch.number];
       const btn = this.el.querySelector('#ch-next');
-      btn.hidden = !next;
-      if (next) btn.textContent = `Next: ${next.name} →`;
+      btn.hidden = false;
+      btn.textContent = next ? `Next: ${next.name} →` : 'Back to the map →';
     }
   },
 };
@@ -673,7 +732,8 @@ function saveDaily(v) {
 document.getElementById('daily-btn').addEventListener('click', () => {
   if (app.editedSinceLoad && grid.cells.size && !confirm('Replace this board? Save it first to keep it.')) return;
   app.loadChallenge(`daily-${localDate()}`);
-  dialog.close();
+  home.hide();
+  app.fit();
 });
 
 document.getElementById('ch-check').addEventListener('click', () => challengeCard.check());
@@ -684,6 +744,7 @@ document.getElementById('ch-next').addEventListener('click', () => {
   const cur = levelById(challengeCard.id);
   const next = cur && LEVELS[cur.number];
   if (next) app.loadChallenge(next.id);
+  else home.show(); // the last level: back to the map
 });
 
 // Level maker.
@@ -751,6 +812,11 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.target instanceof HTMLInputElement || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
+  if (home.open) {
+    if (k === 'escape' || k === 'm') home.hide();
+    return;
+  }
+  if (k === 'm') return home.show();
   if (k === ' ') {
     e.preventDefault();
     app.setPlaying(!app.playing);
@@ -864,7 +930,10 @@ const tour = new Tour(app, document.getElementById('tour'), {
     app.fit();
     view.zoomAt(view.ox, view.oy, 1.6); // big cells for a first try
   },
-  level1: () => app.loadChallenge('wire'),
+  level1: () => {
+    app.loadChallenge('wire');
+    app.fit();
+  },
 });
 document.getElementById('help').addEventListener('click', () => tour.start());
 
@@ -873,7 +942,7 @@ app.setPlaying(true);
 boot().then(() => {
   app.history.reset(app.boardData());
   app.refreshHistory();
-  if (!app.bootedFromShare && !tour.seen()) tour.start();
+  if (!app.bootedFromShare) home.show(); // the campaign map is the front door
 });
 requestAnimationFrame(frame);
 
