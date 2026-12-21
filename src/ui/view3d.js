@@ -47,8 +47,8 @@ const C = {
 const ACCENT = Object.fromEntries(Object.entries(GATE_STYLE).map(([k, s]) => [k, hex(s.accent)]));
 
 // Icon atlas: 8×8 tiles of 64px. Gate names, then hex digits 0–F.
-const ICONS = ['NOT', 'AND', 'OR', 'XOR', 'DLY', 'SR', 'J', 'S', 'DFF', 'CLK', 'NAND', 'REG', 'RAM', 'ROM'];
-const ICON_OF = { not: 0, and: 1, or: 2, xor: 3, delay: 4, latch: 5, join: 6, split: 7, dff: 8, clock: 9, nand: 10, reg: 11, ram: 12, rom: 13 };
+const ICONS = ['NOT', 'AND', 'OR', 'XOR', 'DLY', 'SR', 'J', 'S', 'DFF', 'CLK', 'NAND', 'REG', 'RAM', 'ROM', 'ALU', 'MUX'];
+const ICON_OF = { not: 0, and: 1, or: 2, xor: 3, delay: 4, latch: 5, join: 6, split: 7, dff: 8, clock: 9, nand: 10, reg: 11, ram: 12, rom: 13, alu: 14, mux: 15 };
 const DIGIT0 = 16;
 const SEGMENTS = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f, 0x77, 0x7c, 0x39, 0x5e, 0x79, 0x71];
 
@@ -576,6 +576,11 @@ export class View3D {
         return; // drawn as text on the overlay
       default: {
         const accent = ACCENT[c.type] || C.body;
+        if (c.type === 'const') {
+          // a constant shows its value (low hex digit) on top
+          this.box(cx, 0.2, cz, 0.7, 0.4, 0.7, mix(C.body, C.busOn, 0.35), 0.15, DIGIT0 + ((c.value | 0) & 15), mix(C.busOn, C.white, 0.4));
+          return;
+        }
         const icon = ICON_OF[c.type] ?? -1;
         let out = st ? st.out : 0;
         if (c.type === 'latch' || c.type === 'dff') out = st ? st.q : 0;

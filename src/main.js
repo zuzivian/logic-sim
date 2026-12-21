@@ -13,13 +13,14 @@ import {
   CONTRACTS, CUSTOMERS, SHOP, NODES, IP_SLOTS, nodeLevel, hasIP, makeIP, contractById, newCareer, sanitize, ownedParts, isOpen, missing, canBuy, buy, deliver, dieSize, dieRect, benchLevel, exportCode, importCode,
 } from './core/career.js';
 import { drawAvatar, AVATAR_OPTIONS } from './ui/avatar.js';
+import { assemble, disassemble } from './core/isa.js';
 import { localDate, streak, logicCount } from './core/daily.js';
 import { customLevel } from './core/custom.js';
 import { Maker } from './ui/maker.js';
 import { adderN } from './core/examples.js';
 import { Tour } from './ui/tour.js';
 
-const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'nand', 'reg', 'ram', 'rom', 'delay', 'clock', 'latch', 'dff', 'bus', 'join', 'split', 'display', 'label']);
+const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'nand', 'reg', 'ram', 'rom', 'alu', 'mux', 'const', 'delay', 'clock', 'latch', 'dff', 'bus', 'join', 'split', 'display', 'label']);
 const NAMES = {
   trace: 'Trace', bridge: 'Bridge', source: 'Spring', switch: 'Toggle', lamp: 'Lamp',
   not: 'NOT', and: 'AND', or: 'OR', xor: 'XOR', delay: 'Delay', clock: 'Clock', latch: 'SR latch', dff: 'D flip-flop', bus: 'Bus', join: 'Join', split: 'Split', display: 'Display', label: 'Label',
@@ -30,6 +31,7 @@ const SETTING = {
   clock: { prop: 'period', label: 'Period', min: PERIOD_MIN, max: PERIOD_MAX, def: 8 },
   join: { prop: 'bit', label: 'Bit', min: 0, max: BUS_BITS - 1, def: 0, unit: '' },
   split: { prop: 'bit', label: 'Bit', min: 0, max: BUS_BITS - 1, def: 0, unit: '' },
+  const: { prop: 'value', label: 'Value', min: 0, max: 255, def: 1, unit: '' },
 };
 const editable = (type) => !!(TYPES[type] && (TYPES[type].directional || SETTING[type]));
 
@@ -110,10 +112,7 @@ const app = {
       if (cell && first && cell.type === tool) {
         // Clicking a part with its own tool flips or turns it.
         if (tool === 'switch') engine.toggle(x, y, now);
-        else if (tool === 'rom') {
-          programROM(cell);
-          grid.version++; // contents changed: rebuild
-        }
+        else if (tool === 'rom') return romDialog.open(cell);
         else if (TYPES[tool].directional) this.rotateAt(x, y);
         this.markDirty();
         return;
@@ -519,14 +518,72 @@ function refreshLocks() {
   }
   view.die = k ? app.die : null;
 }
-// ROM programming: 16 words as hex, e.g. "0 3 6 9 C F 2 5 8 B E 1 4 7 A D".
-function programROM(cell) {
-  const cur = (cell.data || new Array(16).fill(0)).map((v) => v.toString(16).toUpperCase()).join(' ');
-  const text = prompt('Program this ROM: 16 words in hex (00 to FF), separated by spaces. Word 0 first.', cur);
-  if (text === null) return;
-  const words = text.trim().split(/[\s,]+/).filter(Boolean).slice(0, 16).map((w) => parseInt(w, 16) & 255 || 0);
-  cell.data = Array.from({ length: 16 }, (_, i) => words[i] || 0);
+// ROM programming with the built-in LM-8 assembler and a live program view.
+const romDialog = {
+  el: document.getElementById('rom-dialog'),
+  cell: null,
+  mode: () => document.querySelector('input[name="rom-mode"]:checked').value,
+  open(cell) {
+    this.cell = cell;
+    const data = cell.data || new Array(16).fill(0);
+    document.querySelector('input[name="rom-mode"][value="asm"]').checked = true;
+    const lines = disassemble(data);
+    let last = 15;
+    while (last >= 0 && !data[last]) last--;
+    document.getElementById('rom-src').value = lines.slice(0, last + 1).join('\n');
+    this.preview();
+    this.el.showModal();
+  },
+  parse() {
+    const src = document.getElementById('rom-src').value;
+    if (this.mode() === 'asm') return assemble(src);
+    const words = src.trim().split(/[\s,]+/).filter(Boolean);
+    if (words.length > 16) throw new Error('the ROM holds 16 words');
+    return Array.from({ length: 16 }, (_, i) => {
+      if (words[i] === undefined) return 0;
+      if (!/^[0-9a-f]{1,2}$/i.test(words[i])) throw new Error(`"${words[i]}" is not a hex word`);
+      return parseInt(words[i], 16);
+    });
+  },
+  preview() {
+    const view = document.getElementById('rom-view');
+    const err = document.getElementById('rom-error');
+    try {
+      const data = this.parse();
+      const dis = disassemble(data);
+      view.textContent = data.map((b, i) => `${i.toString(16).toUpperCase()}  ${b.toString(16).padStart(2, '0').toUpperCase()}  ${dis[i]}`).join('\n');
+      err.textContent = '';
+      return data;
+    } catch (e) {
+      err.textContent = e.message;
+      return null;
+    }
+  },
+  apply() {
+    const data = this.preview();
+    if (!data || !this.cell) return;
+    this.cell.data = data;
+    grid.version++; // contents changed: rebuild
+    engine.settle(performance.now());
+    app.markDirty();
+    this.el.close();
+  },
+};
+document.getElementById('rom-src').addEventListener('input', () => romDialog.preview());
+for (const r of document.querySelectorAll('input[name="rom-mode"]')) {
+  r.addEventListener('change', () => {
+    // switching format converts what's there
+    const src = document.getElementById('rom-src');
+    try {
+      const data = r.value === 'hex' ? assemble(src.value) : src.value.trim().split(/\s+/).filter(Boolean).map((w) => parseInt(w, 16) & 255);
+      src.value = r.value === 'hex' ? data.map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ') : disassemble(data).join('\n');
+    } catch {
+      /* leave the text for the player to fix */
+    }
+    romDialog.preview();
+  });
 }
+document.getElementById('rom-ok').addEventListener('click', () => romDialog.apply());
 
 // Lab test bench: re-verify the contract quietly after each edit.
 function liveCheck() {

@@ -466,7 +466,7 @@ async function touch(page, cdp, frames) {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
-    page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? '0 3 6 9 C F 2 5 8 B E 1 4 7 A D' : undefined));
+    page.on('dialog', (d) => d.accept());
     await page.goto(base);
     await page.waitForTimeout(400);
     await page.click('#contracts .card:has-text("Lookup-table ROM")');
@@ -476,12 +476,23 @@ async function touch(page, cdp, frames) {
     await page.mouse.click(px, py); // place
     await page.waitForTimeout(100);
     await page.mouse.click(px, py); // click it again with the ROM tool: program it
+    await page.check('input[name="rom-mode"][value="hex"]');
+    await page.fill('#rom-src', '0 3 6 9 C F 2 5 8 B E 1 4 7 A D');
+    await page.click('#rom-ok');
     const data = await page.evaluate(() => (window.sparkloom.grid.get(7, 0) || {}).data);
-    check(Array.isArray(data) && data[5] === 15 && data[15] === 13, `rom: programmed from the prompt (${data})`);
+    check(Array.isArray(data) && data[5] === 15 && data[15] === 13, `rom: programmed from the ROM dialog in hex (${data})`);
     await page.click('#ch-check');
     await page.waitForTimeout(200);
     const career = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')));
     check(!!career.done.lut && career.money > 0, `rom: the lookup table ships ($${career.money})`);
+    // the assembler: a program typed as LM-8 assembly
+    await page.mouse.click(px, py);
+    await page.check('input[name="rom-mode"][value="asm"]');
+    await page.fill('#rom-src', 'LDI 3\nloop: OUT\nJZ done\nSUB 1\nJMP loop\ndone: HALT');
+    const view = await page.textContent('#rom-view');
+    await page.click('#rom-ok');
+    const prog = await page.evaluate(() => window.sparkloom.grid.get(7, 0).data.slice(0, 6));
+    check(prog.join() === '19,160,149,81,129,133' && /JMP 1/.test(view), `asm: assembles LM-8 and shows the listing (${prog})`);
     check(errors.length === 0, `rom: no console errors ${errors.join(' ')}`);
     await ctx.close();
   }

@@ -5,7 +5,7 @@ import {
 } from '../src/core/career.js';
 
 test('every contract has a customer, a payout and shop needs that exist', () => {
-  assert.equal(CONTRACTS.length, 29);
+  assert.equal(CONTRACTS.length, 32);
   for (const c of CONTRACTS) {
     assert.ok(CUSTOMERS[c.customer], c.id);
     assert.ok(c.base > 0 && c.bonus > 0, c.id);

@@ -40,6 +40,9 @@ export function encodeCell(c) {
     case 'clock': return `c${c.period ?? 8}`;
     case 'label': return `L${c.align === 'center' ? 'c' : ''}:${c.text ?? ''}`;
     case 'reg': return `e${c.dir & 3}`;
+    case 'alu': return `A${c.dir & 3}`;
+    case 'mux': return `M${c.dir & 3}`;
+    case 'const': return `K${clampInt(c.value ?? 0, 0, 255)}`;
     case 'ram': return `m${c.dir & 3}`;
     case 'rom': return `r${c.dir & 3}.${romHex(c.data)}`;
     default:
@@ -69,6 +72,9 @@ export function decodeCell(code) {
       return { type: head === 'i' ? 'join' : 'split', dir: dir(), bit: clampInt(rest.split('.')[1] ?? 0, 0, BUS_BITS - 1) };
     case 'c': return { type: 'clock', period: clampInt(rest || 8, PERIOD_MIN, PERIOD_MAX) };
     case 'e': return { type: 'reg', dir: dir() };
+    case 'A': return { type: 'alu', dir: dir() };
+    case 'M': return { type: 'mux', dir: dir() };
+    case 'K': return { type: 'const', value: clampInt(rest || 0, 0, 255) };
     case 'm': return { type: 'ram', dir: dir() };
     case 'r': return { type: 'rom', dir: dir(), data: romBytes(rest.split('.')[1] || '') };
     case 'L': {

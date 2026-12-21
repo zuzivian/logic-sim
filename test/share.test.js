@@ -10,7 +10,7 @@ const SAMPLE = {
   trace: {}, bridge: {}, bus: {}, source: {}, lamp: {}, display: {},
   switch: { on: true },
   label: { text: 'hello' },
-  not: { dir: 1 }, and: { dir: 2 }, or: { dir: 3 }, xor: { dir: 0 }, nand: { dir: 1 }, reg: { dir: 0 }, ram: { dir: 1 }, rom: { dir: 2, data: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 255] },
+  not: { dir: 1 }, and: { dir: 2 }, or: { dir: 3 }, xor: { dir: 0 }, nand: { dir: 1 }, reg: { dir: 0 }, alu: { dir: 1 }, mux: { dir: 2 }, const: { value: 77 }, ram: { dir: 1 }, rom: { dir: 2, data: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 255] },
   latch: { dir: 1 }, dff: { dir: 2 },
   delay: { dir: 3, delay: 5 },
   clock: { period: 6 },
