@@ -196,6 +196,11 @@
         <button type="button" class="tour-next primary">Next</button>
       </div>
     </section>
+    <div id="level-banner" class="level-banner" hidden aria-live="polite">
+      <span class="lb-kicker"></span>
+      <b class="lb-title"></b>
+      <span class="lb-text"></span>
+    </div>
     <div id="toast" class="toast" role="status" hidden></div>
     <p class="hint only2d">Drag to draw · <kbd>R</kbd> rotate · Right-drag or Hand to pan · Wheel or pinch to zoom · <kbd>F</kbd> fit</p>
     <p class="hint only3d">Click to place · Right-drag pans · Alt-drag or middle-drag orbits · <kbd>Q</kbd> turn · <kbd>V</kbd> 2D · <kbd>F</kbd> fit</p>
@@ -224,6 +229,7 @@
           <button id="daily-btn" type="button"><b>Puzzle of the day</b><span id="daily-sub"></span></button>
           <a href="gallery.html" class="btn"><b>Gallery</b><span>Curated circuits to open and poke</span></a>
           <button id="go-maker" type="button"><b>Level maker</b><span>Turn a board into a level for a friend</span></button>
+          <button id="sound-toggle" type="button" aria-pressed="false"><b>Sound: off</b><span>A chime when you solve a level</span></button>
         </div>
         <p class="note">Progress is kept in this browser only. Nothing leaves your device.</p>
       </nav>

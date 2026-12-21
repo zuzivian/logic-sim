@@ -291,6 +291,64 @@ async function touch(page, cdp, frames) {
     await nogl.close();
   }
 
+  // 3D campaign polish: a level opens with a banner, goal tags and a flyover
+  // that ends on the fitted view; solving it bursts and shows the stars.
+  {
+    const ctx = await browser.newContext(VIEWPORTS[0].opts);
+    await ctx.addInitScript(() => localStorage.setItem('sparkloom.tour.v1', '1'));
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(base);
+    await page.waitForTimeout(400);
+    await page.click('.tile >> nth=2'); // level 3, AND
+    await page.waitForTimeout(150);
+    const intro = await page.evaluate(() => ({
+      banner: document.querySelector('#level-banner .lb-title').textContent,
+      flying: !!window.sparkloom.view.fly,
+      goals: window.sparkloom.view.moments.goals.length,
+    }));
+    check(intro.banner === 'Both' && intro.flying && intro.goals === 1, `polish: level intro banner, flyover and goal tag (${JSON.stringify(intro)})`);
+    await page.waitForTimeout(3000);
+    const after = await page.evaluate(() => ({ fly: window.sparkloom.view.fly, zoom: window.sparkloom.view.zoom }));
+    check(!after.fly, `polish: flyover lands on the board (zoom ${after.zoom.toFixed(2)})`);
+    await page.evaluate(() => {
+      const { grid, app } = window.sparkloom;
+      const T = { type: 'trace' };
+      for (let x = 1; x <= 5; x++) grid.set(x, 0, { ...T });
+      grid.set(6, 0, { type: 'and', dir: 0 });
+      for (let x = 7; x <= 11; x++) grid.set(x, 0, { ...T });
+      for (let x = 1; x <= 6; x++) grid.set(x, 4, { ...T });
+      for (let y = 1; y <= 3; y++) grid.set(6, y, { ...T });
+      app.markDirty();
+    });
+    await page.click('#ch-check');
+    await page.waitForTimeout(100);
+    const solved = await page.evaluate(() => ({
+      kicker: document.querySelector('#level-banner .lb-kicker').textContent,
+      stars: document.querySelector('#level-banner .lb-title').textContent,
+      burst: performance.now() - window.sparkloom.view.moments.burstAt < 1000,
+      sound: localStorage.getItem('sparkloom.sound.v1'),
+    }));
+    check(solved.kicker === 'Solved' && solved.stars === '★★★' && solved.burst, `polish: solve moment with stars (${solved.stars})`);
+    check(solved.sound === null, 'polish: sound is off by default');
+    await page.click('#home-btn');
+    await page.click('#sound-toggle');
+    check((await page.evaluate(() => localStorage.getItem('sparkloom.sound.v1'))) === '1', 'polish: the sound toggle turns the chime on');
+    check(errors.length === 0, `polish: no console errors ${errors.join(' ')}`);
+    await ctx.close();
+    // Reduced motion: no flyover.
+    const calm = await browser.newContext({ ...VIEWPORTS[0].opts, reducedMotion: 'reduce' });
+    await calm.addInitScript(() => localStorage.setItem('sparkloom.tour.v1', '1'));
+    const p2 = await calm.newPage();
+    await p2.goto(base);
+    await p2.waitForTimeout(400);
+    await p2.click('.tile >> nth=2');
+    await p2.waitForTimeout(100);
+    check(!(await p2.evaluate(() => window.sparkloom.view.fly)), 'polish: reduced motion skips the flyover');
+    await calm.close();
+  }
+
   // Benchmark: a 200-gate board on a mid-range phone profile (Pixel 7, CPU slowed 4x)
   // holds at least 30fps while it runs, in both views. Views lower their resolution to get there.
   for (const mode of ['3d', '2d']) {

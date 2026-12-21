@@ -112,6 +112,18 @@ The sandbox, puzzle of the day, gallery and level maker sit under **More**.
 The **Map** button (or `M`) brings the map back. Progress lives in this
 browser's localStorage. A share link opens straight to its board.
 
+### Level intros and the solve moment
+
+Opening a level shows a banner with its name and brief, and floating **GOAL**
+tags over the lamps it wants lit. In 3D the camera starts close on those lamps
+at a low angle, holds for a beat, then glides out to the whole board. Touching
+the board or scrolling skips it. Solving a level lights the goal lamps, throws
+a spray of motes from them with a ring of light across the ground, and shows
+your stars against par. A short synthesised chime plays too, but sound is
+**off** until you turn it on under More → Sound. Under
+`prefers-reduced-motion` there's no flyover and no motes. The shared state lives
+in `src/ui/fx.js`, and both views draw it.
+
 ## Undo, tour and challenges
 
 - **Undo / redo**: Ctrl/⌘+Z, and Shift+Ctrl/⌘+Z or Ctrl+Y to redo. There are
@@ -400,6 +412,7 @@ src/ui/tour.js       first-run intro
 sw.js                offline service worker (npm run sw keeps it current)
 src/ui/view.js       2D canvas renderer (fallback view)
 src/ui/view3d.js     3D voxel renderer (WebGL2, instanced)
+src/ui/fx.js         level intros, goal tags, solve burst, optional chime
 src/ui/input.js      pointer / wheel / touch
 test/engine.test.js  propagation, OR-ing, tick ordering, determinism
 test/gates.test.js   truth tables, facing, delay, clock, bridge, feedback loops

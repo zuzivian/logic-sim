@@ -537,3 +537,23 @@ button.wide { width: 100%; justify-content: center; border-color: var(--line); }
 body:not([data-view="3d"]) .cam .only3d { display: none; }
 @media (max-width: 760px) { .cam { bottom: 8px; right: 8px; } }
 body:not([data-view="3d"]) .hint.only3d, body[data-view="3d"] .hint.only2d { display: none; }
+
+/* Level intro / solve banner, centred over the board */
+.level-banner {
+  position: absolute; left: 50%; top: 18%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
+  padding: 14px 22px; border-radius: 16px; max-width: min(520px, calc(100% - 32px));
+  background: #12141ccc; border: 1px solid var(--line); backdrop-filter: blur(6px);
+  pointer-events: none; z-index: 4; opacity: 0;
+}
+.level-banner.show { animation: banner 3.4s ease both; }
+.lb-kicker { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); font-weight: 650; }
+.lb-title { font-size: 24px; color: var(--text); letter-spacing: 0.01em; }
+.lb-text { font-size: 13px; color: var(--muted); }
+@keyframes banner {
+  0% { opacity: 0; transform: translate(-50%, 8px) scale(0.98); }
+  10%, 75% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -6px); }
+}
+@media (prefers-reduced-motion: reduce) { .level-banner.show { animation: none; opacity: 1; } }
+.level-banner.solved .lb-title { color: var(--amber); font-size: 30px; letter-spacing: 0.08em; }
