@@ -47,6 +47,8 @@ export const GATE_STYLE = {
   reg: { label: 'REG', accent: '#5fe0cf' },
   ram: { label: 'RAM', accent: '#ff9d5c' },
   rom: { label: 'ROM', accent: '#e0a0ff' },
+  alu: { label: 'ALU', accent: '#ffd36b' },
+  mux: { label: 'MUX', accent: '#9db4ff' },
   delay: { label: 'DLY', accent: '#c9cfdf' },
   latch: { label: 'SR', accent: '#ffc46b' },
   join: { label: 'J', accent: '#5fe0cf' },

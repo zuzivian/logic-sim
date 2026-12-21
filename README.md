@@ -179,6 +179,37 @@ customer's toggles joined onto buses, so the job is the memory and its wiring.
 RAM contents are part state, so they travel with share links and autosaves.
 Reference solutions and unit tests for each block are in `test/chapter3.test.js`.
 
+### The CPU tier, part 1 (chapter 4): LM-8
+
+LM-8 is Sparkloom's own teaching instruction set (`src/core/isa.js`). Each
+instruction is one byte: the opcode is the high nibble and the argument the low
+nibble. There is one accumulator, 16 words of program ROM and 16 words of data
+RAM. The instructions are:
+
+- `NOP`
+- `LDI n` and `LDA a` to load, `STA a` to store
+- `ADD a`, `SUB a`, `AND a` and `ADDI n`
+- `JMP a` and `JZ a` to jump
+- `OUT` to show A
+- `HALT`, which assembles to a jump to itself
+
+The module includes an assembler (labels, comments, `DB`), a disassembler and
+a reference interpreter. Clicking a ROM with the ROM tool now opens the
+built-in **assembler and program viewer**. You type LM-8 assembly or hex words
+and see the listing live, with errors as you type. A cheat sheet is included.
+
+The shop sells the CPU kit: an **ALU** (pass, add, subtract, and), **Constant**
+drivers (set with `[` and `]`) and a bus **Mux**. Registers also get an
+optional enable input on their right side.
+
+Contracts:
+
+- a program counter (a register feeding itself plus one)
+- the LM-8 instruction decoder (a ROM of control words)
+- the accumulator datapath (ALU and register in a loop)
+
+The full single-cycle CPU running a customer's test program comes in part 2.
+
 ### Level intros and the solve moment
 
 Opening a level shows a banner with its name and brief, and floating **GOAL**
@@ -471,6 +502,8 @@ src/core/career.js   contracts, customers, shop, payouts, save codes
 src/ui/avatar.js     the founder's blocky avatar
 src/core/chapter2.js chapter 2: memory and buses (10 levels)
 src/core/chapter3.js chapter 3: register, RAM and ROM blocks (4 levels)
+src/core/chapter4.js chapter 4: program counter, decoder, datapath
+src/core/isa.js      LM-8: assembler, disassembler, reference interpreter
 src/core/daily.js    puzzle of the day: seeded tables, par, grading, streaks
 src/core/custom.js   player-made levels: spec, recording, grading
 src/ui/maker.js      the level maker dialog

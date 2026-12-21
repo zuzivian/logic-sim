@@ -162,6 +162,18 @@
         <span class="glyph rom">ROM</span>
         <span class="label">ROM</span>
       </button>
+      <button data-tool="alu" title="ALU: A bus at the back, B bus on the left, op bus on the right (0 pass B, 1 add, 2 sub, 3 and), result out the front">
+        <span class="glyph alu">ALU</span>
+        <span class="label">ALU</span>
+      </button>
+      <button data-tool="mux" title="Mux: the front shows the back bus, or the left bus while the right select bit is on">
+        <span class="glyph mux">MUX</span>
+        <span class="label">Mux</span>
+      </button>
+      <button data-tool="const" title="Constant: drives a number onto buses on every side. Set it with [ and ]">
+        <span class="glyph const">K</span>
+        <span class="label">Const</span>
+      </button>
       <button data-tool="display" title="Display: shows the bus it touches as a hex digit (7)">
         <span class="glyph seg">8</span>
         <span class="label">Display</span><kbd>7</kbd>
@@ -319,6 +331,33 @@
       </section>
       <section class="dlg-foot">
         <button id="clear" type="button" class="danger">Clear board</button>
+      </section>
+    </form>
+  </dialog>
+
+  <dialog id="rom-dialog" aria-labelledby="rom-title" class="rom-dialog">
+    <form method="dialog" class="dlg">
+      <header class="dlg-head">
+        <h2 id="rom-title">Program the ROM</h2>
+        <button value="close" aria-label="Close">✕</button>
+      </header>
+      <section>
+        <div class="rom-modes" role="radiogroup" aria-label="Format">
+          <label><input type="radio" name="rom-mode" value="asm" checked> LM-8 assembly</label>
+          <label><input type="radio" name="rom-mode" value="hex"> Hex words</label>
+        </div>
+        <div class="rom-cols">
+          <textarea id="rom-src" spellcheck="false" rows="16" aria-label="ROM source"></textarea>
+          <pre id="rom-view" class="rom-view" aria-label="What the ROM will hold"></pre>
+        </div>
+        <p id="rom-error" class="note" aria-live="polite"></p>
+        <details class="rom-help"><summary>LM-8 cheat sheet</summary>
+          <p>One byte per instruction: opcode high nibble, argument low nibble. A is the accumulator, RAM has 16 words.</p>
+          <p><code>NOP</code> · <code>LDI n</code> A=n · <code>LDA a</code> A=RAM[a] · <code>STA a</code> RAM[a]=A · <code>ADD a</code> · <code>SUB a</code> · <code>AND a</code> · <code>ADDI n</code> · <code>JMP a</code> · <code>JZ a</code> if A=0 · <code>OUT</code> show A · <code>HALT</code> (jump to itself) · <code>DB n</code> a raw byte · labels end in <code>:</code>, comments start with <code>;</code></p>
+        </details>
+      </section>
+      <section class="dlg-foot">
+        <button id="rom-ok" type="button" class="primary">Program it</button>
       </section>
     </form>
   </dialog>

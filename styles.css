@@ -625,3 +625,12 @@ body:not([data-view="3d"]) .hint.only3d, body[data-view="3d"] .hint.only2d { dis
 .level-banner.solved .lb-title { color: var(--amber); font-size: 30px; letter-spacing: 0.08em; }
 .glyph.ip { color: #6ff0c0; font-weight: 800; }
 .glyph.reg { color: #5fe0cf; font-size: 11px; } .glyph.ram { color: #ff9d5c; font-size: 11px; } .glyph.rom { color: #e0a0ff; font-size: 11px; }
+.glyph.alu { color: #ffd36b; font-size: 11px; } .glyph.mux { color: #9db4ff; font-size: 11px; } .glyph.const { color: #6ff0c0; }
+
+.rom-modes { display: flex; gap: 14px; margin-bottom: 8px; font-size: 13px; }
+.rom-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#rom-src, .rom-view { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin: 0; min-height: 260px; }
+.rom-view { white-space: pre; overflow: auto; color: var(--muted); }
+.rom-help p { font-size: 12px; color: var(--muted); margin: 4px 0; }
+.rom-help code { color: var(--amber); }
+@media (max-width: 520px) { .rom-cols { grid-template-columns: 1fr; } }

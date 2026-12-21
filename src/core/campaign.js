@@ -13,6 +13,7 @@ import { halfAdder, fullAdder, register4, busDisplay, counterDisplay } from './e
 import { SW, LAMP, label, ioBoard, stripToIO, PART_NAME, scripted, truthTable } from './grading.js';
 import { CHAPTER2 } from './chapter2.js';
 import { CHAPTER3 } from './chapter3.js';
+import { CHAPTER4 } from './chapter4.js';
 
 export { stripToIO, PART_NAME, scripted };
 
@@ -252,6 +253,7 @@ function countCheck(at) {
 LEVELS.forEach((l) => (l.chapter = 1));
 LEVELS.push(...CHAPTER2.map((l) => ({ ...l, chapter: 2 })));
 LEVELS.push(...CHAPTER3.map((l) => ({ ...l, chapter: 3 })));
+LEVELS.push(...CHAPTER4.map((l) => ({ ...l, chapter: 4 })));
 LEVELS.forEach((l, i) => (l.number = i + 1));
 // Par per level: what the reference solutions in the tests score (gates, and
 // ticks to settle where the level has a tick score). Tests keep them reachable.
@@ -262,6 +264,7 @@ const PAR = {
   echo: [3, 3], pulse: [2], 'toggle-ff': [1, 1], presses: [2, 2], shift: [4, 1], slots: [5, 2],
   hold: [8, 2], reverse: [12, 3], traffic: [6], updown: [12],
   lut: [5, 2], 'bus-reg': [5, 1], ram16: [9, 2], fifo2: [6, 1],
+  pc4: [2, 1], decoder: [11, 3], datapath: [8, 1],
 };
 for (const l of LEVELS) {
   const [gates, ticks] = PAR[l.id];
@@ -280,6 +283,7 @@ export const CHAPTERS = [
   { n: 1, name: 'Logic' },
   { n: 2, name: 'Memory & buses' },
   { n: 3, name: 'Memory blocks' },
+  { n: 4, name: 'CPU parts' },
 ];
 export const levelById = (id) => {
   if (typeof id === 'string' && /^daily-\d{4}-\d{2}-\d{2}$/.test(id)) return dailyPuzzle(id.slice(6));

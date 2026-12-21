@@ -28,6 +28,7 @@ const ALL_OUT = Object.freeze(['out', 'out', 'out', 'out']);
 const ALL_IN = Object.freeze(['in', 'in', 'in', 'in']);
 const NO_PORTS = Object.freeze(['none', 'none', 'none', 'none']);
 const ALL_BUS_IN = Object.freeze(['bin', 'bin', 'bin', 'bin']);
+const ALL_BUS_OUT = Object.freeze(['bout', 'bout', 'bout', 'bout']);
 
 // Ports for a part facing `dir`: output at the front, inputs on the listed
 // sides (relative: 'back', 'left', 'right'), nothing elsewhere.
@@ -154,14 +155,16 @@ export const TYPES = {
     step: (c, ins) => ((ins[side(c, 'back')] | 0) >> clampInt(c.bit ?? 0, 0, BUS_BITS - 1)) & 1,
   },
   // Bus register: on a rising edge of the clock (left), the bus at its back
-  // is copied to the bus at its front. Powers up at 0.
+  // is copied to the bus at its front. An enable on the right, if wired,
+  // must be on for the edge to load. Powers up at 0.
   reg: {
-    ports: (c) => rel(c.dir, { front: 'bout', back: 'bin', left: 'in' }),
+    ports: (c) => rel(c.dir, { front: 'bout', back: 'bin', left: 'in', right: 'in' }),
     directional: true,
     step: (c, ins, st) => {
       const clk = ins[side(c, 'left')] ? 1 : 0;
+      const en = ins[side(c, 'right')];
       if (st.prevClk === undefined) st.prevClk = clk;
-      if (clk && !st.prevClk) st.q = (ins[side(c, 'back')] | 0) & BUS_MASK;
+      if (clk && !st.prevClk && en !== 0) st.q = (ins[side(c, 'back')] | 0) & BUS_MASK;
       st.prevClk = clk;
       return (st.q ||= 0);
     },
@@ -186,6 +189,25 @@ export const TYPES = {
     ports: (c) => rel(c.dir, { front: 'bout', back: 'bin' }),
     directional: true,
     step: (c, ins) => romWord(c, (ins[side(c, 'back')] | 0) % RAM_WORDS),
+  },
+  // ALU: A bus at the back, B bus on the left, operation bus on the right
+  // (0 pass B, 1 add, 2 subtract, 3 and), the 8-bit result out the front.
+  alu: {
+    ports: (c) => rel(c.dir, { front: 'bout', back: 'bin', left: 'bin', right: 'bin' }),
+    directional: true,
+    step: (c, ins) => {
+      const a = ins[side(c, 'back')] | 0, b = ins[side(c, 'left')] | 0;
+      return [b, a + b, a - b, a & b][(ins[side(c, 'right')] | 0) & 3] & BUS_MASK;
+    },
+  },
+  // Constant: drives its value onto buses on every side.
+  const: { ports: () => ALL_BUS_OUT, output: (c) => clampInt(c.value ?? 0, 0, BUS_MASK) },
+  // Bus multiplexer: the front shows the back bus while the select bit on the
+  // right is off, and the left bus while it is on.
+  mux: {
+    ports: (c) => rel(c.dir, { front: 'bout', back: 'bin', left: 'bin', right: 'in' }),
+    directional: true,
+    step: (c, ins) => (ins[side(c, 'right')] ? ins[side(c, 'left')] | 0 : ins[side(c, 'back')] | 0) & BUS_MASK,
   },
   // 7-segment display: reads a bus on any side and shows the low 4 bits as
   // a hex digit. Like a lamp, it shows its input straight away.
