@@ -152,6 +152,7 @@ kbd {
 .glyph.and { color: #8fb8ff; }
 .glyph.or { color: #c49bff; }
 .glyph.xor { color: #7fe0ff; }
+.glyph.nand { color: #f2c46d; font-size: 10px; }
 .glyph.latch { color: #ffc46b; }
 .glyph.dff { color: #f0a6ff; }
 .glyph.bus { color: #5fe0cf; }
@@ -518,7 +519,7 @@ button.wide { width: 100%; justify-content: center; border-color: var(--line); }
 .tile.next { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber) inset, 0 0 18px #ffb5472a; }
 .tile.solved { background: linear-gradient(180deg, #ffb54712, var(--panel)); }
 .more { margin-top: 28px; }
-.more-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.more-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: 8px; }
 .more-grid > * {
   display: flex; flex-direction: column; align-items: flex-start; gap: 3px; height: auto; padding: 10px 12px;
   border-radius: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--text); text-decoration: none; text-align: left; font: inherit;
@@ -537,3 +538,69 @@ button.wide { width: 100%; justify-content: center; border-color: var(--line); }
 body:not([data-view="3d"]) .cam .only3d { display: none; }
 @media (max-width: 760px) { .cam { bottom: 8px; right: 8px; } }
 body:not([data-view="3d"]) .hint.only3d, body[data-view="3d"] .hint.only2d { display: none; }
+
+/* HQ: company, contract board, shop */
+.money { font-size: 18px; font-weight: 750; color: var(--mint); font-variant-numeric: tabular-nums; }
+.hq { display: flex; align-items: center; gap: 14px; margin: 12px 0 16px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.avatar { width: 72px; height: 72px; flex: none; background: radial-gradient(circle at 50% 40%, #262b40, #181b28); border-radius: 12px; }
+.avatar.big { width: 128px; height: 128px; }
+.hq-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.hq-text b { font-size: 17px; }
+.muted { color: var(--muted); font-size: 12px; }
+.board-sec { margin-top: 22px; }
+.board-sec h2 { font-size: 13px; font-weight: 650; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; margin: 0 0 8px; }
+.contracts, .shop { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 8px; }
+.card {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; height: auto; padding: 10px 12px; text-align: left;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; color: var(--text); font: inherit;
+}
+.card .k-top { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.card .logo { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-weight: 800; font-size: 11px; color: #12141c; flex: none; }
+.card .k-title { font-weight: 700; font-size: 15px; }
+.card .k-brief { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.card .k-foot { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 11px; }
+.chip { padding: 2px 7px; border-radius: 999px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
+.chip.pay { background: #6ff0c022; color: var(--mint); font-weight: 700; }
+.chip.got { background: #ffb54722; color: var(--amber); }
+.chip.lock { background: #ff6b7a1c; color: var(--rose); }
+.card.next { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber) inset; }
+.card.locked { opacity: 0.6; }
+.card.done { background: linear-gradient(180deg, #6ff0c00d, var(--panel)); }
+.shop .card .k-title { display: flex; justify-content: space-between; gap: 8px; }
+.shop .price { color: var(--mint); font-variant-numeric: tabular-nums; }
+.shop .card.owned { opacity: 0.55; }
+.shop .card button { align-self: flex-start; }
+.fd-grid { display: flex; gap: 16px; align-items: flex-start; }
+.fd-fields { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
+.fd-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.fd-options { display: grid; gap: 6px; }
+.fd-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.fd-row > span { min-width: 64px; }
+.fd-row button { height: 30px; padding: 0 8px; font-size: 12px; border-color: var(--line); }
+.fd-row button[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+.swatch { width: 22px; height: 22px; border-radius: 6px; display: inline-block; }
+@media (max-width: 520px) { .fd-grid { flex-direction: column; align-items: center; } .fd-fields { width: 100%; } }
+[data-tool].locked { opacity: 0.35; }
+[data-tool].locked::after { content: '🔒'; position: absolute; top: 2px; left: 4px; font-size: 9px; }
+[data-tool] { position: relative; }
+.lb-avatar { width: 56px; height: 56px; }
+.milestone {
+  position: absolute; left: 50%; top: 16px; transform: translateX(-50%); z-index: 6;
+  display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 8px; max-width: calc(100% - 32px);
+  background: var(--panel); border: 1px solid var(--amber); border-radius: 16px; box-shadow: 0 8px 30px #0008;
+  font-weight: 650; animation: pop 0.35s ease;
+}
+.home .milestone, body.at-home .milestone { position: fixed; z-index: 60; }
+@keyframes pop { from { transform: translate(-50%, -10px) scale(0.95); opacity: 0; } }
+.ch-live { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.ch-live.ok { color: var(--mint); }
+.card, .card * { white-space: normal; }
+.fd-fields input { height: 36px; padding: 0 10px; font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; }
+@media (max-width: 420px) { #help, .bar .ticks { display: none; } }
+@media (max-width: 420px) {
+  .bar { gap: 6px; padding-left: 8px; padding-right: 8px; }
+  .bar .sim, .bar .board-actions { gap: 3px; }
+  .bar button { min-width: 36px; width: 36px; padding: 0; justify-content: center; }
+  .speed input { width: 46px; }
+}
+.continue, .continue * { white-space: normal; }

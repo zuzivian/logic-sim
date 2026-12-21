@@ -46,7 +46,7 @@ export function stripToIO(grid, title) {
 }
 
 export const PART_NAME = {
-  not: 'a NOT gate', and: 'an AND gate', or: 'an OR gate', xor: 'an XOR gate',
+  not: 'a NOT gate', and: 'an AND gate', or: 'an OR gate', xor: 'an XOR gate', nand: 'a NAND gate',
   latch: 'the SR latch part', dff: 'the flip-flop part', delay: 'a delay', clock: 'a clock',
   source: 'a spring', bridge: 'a bridge', bus: 'a bus', join: 'a join', split: 'a split',
 };
@@ -64,6 +64,16 @@ export function runScript(grid, io, steps) {
   const g = cloneGrid(grid);
   const e = new Engine(g);
   e.build(0);
+  // Power: how many times a part's output flips during the test run.
+  let flips = 0;
+  const outs = () => [...e.comps.values()].map((st) => st.out ?? st.q ?? st.value ?? 0);
+  const tick = e.tick.bind(e);
+  e.tick = (now) => {
+    const before = outs();
+    tick(now);
+    const after = outs();
+    for (let i = 0; i < after.length; i++) if (after[i] !== before[i]) flips++;
+  };
   const read = ({ at: [x, y], type }) => (type === 'display' ? e.compAt(x, y).value & 15 : e.isLit(x, y) ? 1 : 0);
   return steps.map(({ set = {}, ticks = 12, expect = {}, text }) => {
     for (const [name, v] of Object.entries(set)) g.get(...io[name].at).on = !!v;
@@ -73,7 +83,8 @@ export function runScript(grid, io, steps) {
     const { ok, latency } = watch(e, ticks, () => names.every((n, i) => read(io[n]) === want[i]));
     const got = names.map((n) => read(io[n]));
     const show = (vals) => names.map((n, i) => `${n}=${vals[i]}`).join(' ');
-    const d = { ok, text: `${text}: got ${show(got)}${ok ? '' : `, want ${show(want)}`}` };
+    const d = { ok, text: `${text}: got ${show(got)}${ok ? '' : `, want ${show(want)}`}`, power: flips };
+    flips = 0;
     if (names.length) d.latency = latency;
     return d;
   });

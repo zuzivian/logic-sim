@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import { logicCount } from '../src/core/daily.js';
+import { contractById, NAND_BUILDS, ownedParts, dieSize, dieFor, dieRect } from '../src/core/career.js';
 import assert from 'node:assert/strict';
 import { LEVELS, levelById, starsFor } from '../src/core/campaign.js';
 import { parseLayout } from '../src/core/layout.js';
@@ -76,8 +77,22 @@ for (const level of CH1) {
     const r = level.check(solved);
     assert.equal(r.pass, true, r.details.filter((d) => !d.ok).map((d) => d.text).join('; '));
     const gates = logicCount(solved);
+    // As a career contract: the reference uses only parts the contract's shop
+    // needs unlock (plus what the customer's starter gives you), inside the die.
+    const contract = contractById(level.id);
+    const board = level.build();
+    const allowed = new Set([...NAND_BUILDS, ...ownedParts({ owned: contract.needs }), ...[...board.cells.values()].map((c) => c.type)]);
+    for (const c of solved.cells.values()) assert.ok(allowed.has(c.type), `${level.id}: ${c.type} is not unlocked by ${contract.needs}`);
+    const size = dieSize({ owned: contract.needs });
+    assert.ok(dieFor(board.bounds()) <= size, `${level.id}: starter needs a bigger die`);
+    const die = dieRect(board.bounds(), size);
+    for (const k of solved.cells.keys()) {
+      const [x, y] = k.split(',').map(Number);
+      assert.ok(x >= die.x0 && x <= die.x1 && y >= die.y0 && y <= die.y1, `${level.id}: (${x},${y}) is off the die`);
+    }
+    if (contract.targets.power !== undefined) assert.ok(r.power <= contract.targets.power, `${level.id}: power ${r.power} vs ${contract.targets.power}`);
     // Par is what the reference solution scores; it must stay reachable.
-    assert.ok(level.par && gates <= level.par.gates, `${level.id}: ${gates} gates vs par ${level.par && level.par.gates}`);
+    assert.ok(level.par && gates <= level.par.gates, `${level.id}: ${gates} gates ${r.power} power vs par ${level.par && level.par.gates}`);
     assert.equal(level.par.ticks, r.ticks ? Math.max(level.par.ticks, r.ticks) : undefined, `${level.id}: ticks ${r.ticks} vs par ${level.par.ticks}`);
   });
 }

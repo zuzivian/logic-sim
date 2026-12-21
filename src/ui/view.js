@@ -42,6 +42,7 @@ export const GATE_STYLE = {
   and: { label: 'AND', accent: '#8fb8ff' },
   or: { label: 'OR', accent: '#c49bff' },
   xor: { label: 'XOR', accent: '#7fe0ff' },
+  nand: { label: 'NAND', accent: '#f2c46d' },
   delay: { label: 'DLY', accent: '#c9cfdf' },
   latch: { label: 'SR', accent: '#ffc46b' },
   join: { label: 'J', accent: '#5fe0cf' },
@@ -182,6 +183,16 @@ export class View {
     }
 
     const visible = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    if (this.die) {
+      // the die you may build on, for a contract
+      const d = this.die;
+      ctx.save();
+      ctx.setLineDash([cs * 0.3, cs * 0.2]);
+      ctx.strokeStyle = 'rgba(111, 240, 192, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(d.x0 * cs + this.ox, d.y0 * cs + this.oy, (d.x1 - d.x0 + 1) * cs, (d.y1 - d.y0 + 1) * cs);
+      ctx.restore();
+    }
     // Two layers so the north-south half of a bridge draws over the
     // east-west half.
     const layer = () => ({ dim: new Path2D(), lit: new Path2D(), sparks: new Path2D() });
@@ -610,7 +621,7 @@ export class View {
         : c.type === 'join' || c.type === 'split' ? `b${c.bit ?? 0}`
         : style.label;
       const dy = c.type === 'delay' ? -cs * 0.06 : 0;
-      this.label(text, cx - DIRS[c.dir || 0][0] * cs * 0.03, cy + dy, cs * (text.length > 2 ? 0.2 : 0.24), style.accent);
+      this.label(text, cx - DIRS[c.dir || 0][0] * cs * 0.03, cy + dy, cs * (text.length > 3 ? 0.16 : text.length > 2 ? 0.2 : 0.24), style.accent);
     }
   }
 

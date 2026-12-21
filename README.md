@@ -98,19 +98,44 @@ per clock period).
   server. On load the board is read, autosaved and the hash dropped, so later
   edits survive a reload. Unknown or malformed cells are skipped, not fatal.
 
-## Campaign map (the home screen)
+## Career: run a chip company (the home screen)
 
-Sparkloom opens on the campaign map. It shows each chapter's levels as tiles,
-with up to three stars per level. One star is for solving it, two for solving
-it at or under par gates, and three for par gates and par ticks to settle. Par
-is what the reference solutions in the tests score (`PAR` in
-`src/core/campaign.js`), and the tests keep it reachable. A big **Continue**
-button opens the next unsolved level and keeps your work if that level is
-already on the board. On a first visit it reads **Start playing** and runs the
-one-minute intro, which ends in level 1 (skipping the intro goes there too).
-The sandbox, puzzle of the day, gallery and level maker sit under **More**.
-The **Map** button (or `M`) brings the map back. Progress lives in this
-browser's localStorage. A share link opens straight to its board.
+On first run you found a company: you name it and yourself, then build a blocky
+founder avatar from hair, colour, glasses, top and skin tone (`src/ui/avatar.js`,
+drawn in code). The home screen is HQ. It shows your founder and money, a
+**contract board** and a **tech shop**. Every company in the game is invented.
+
+- **Contracts** are the 25 campaign levels, posted as orders from fictional
+  customers (Lumen Toys, Quill Calculators, Harbor Signal Co. and others). Each
+  one pays a base fee, plus a bonus for each target you meet:
+  - **area**: gates at or under par
+  - **latency**: ticks to settle at or under par
+  - **power**: output flips over the hidden test run at or under par
+  The engine verifies the design against the level's test vectors. The base is
+  paid once, and each bonus once, so going back to improve a design pays the
+  difference.
+- **Starting kit**: traces, toggles, lamps, labels and **NAND**. NAND is
+  universal, so the early orders can be built from it alone.
+- **Tech shop**: parts you can buy include
+  - the gate library (NOT, AND, OR)
+  - XOR and Spring
+  - bridges
+  - the timing kit (delay, clock)
+  - memory cells (latch, flip-flop)
+  - buses and displays
+  You can also buy bigger **dies** (the grid area you may build on, drawn as a
+  dashed outline) and better **test benches**. The basic bench shows only the
+  first failing vector, Pro shows every vector plus your area, latency and power
+  numbers, and Lab re-verifies live as you edit. A contract lists the shop items
+  it needs.
+- **Locks**: while a contract is open, parts you don't own are locked and you
+  can't build off the die. The sandbox stays fully unlocked.
+- **Tuning**: `test/career.test.js` plays the game with a simulated player. A
+  player who never earns a bonus still finishes every contract, and a typical
+  player unlocks something every 1–3 contracts.
+- **Saving**: your company lives in localStorage. **More → Save code** copies a
+  code (`SLC1.…`), and pasting a code there moves a company between browsers.
+  There are no accounts, no real money and no ads.
 
 ## Undo, tour and challenges
 
@@ -388,6 +413,8 @@ src/core/history.js  undo/redo over board snapshots
 src/core/challenges.js grading helpers + three classic puzzles
 src/core/grading.js  shared grading: starters, step scripts, part rules
 src/core/campaign.js chapter 1 (15 levels) and the level list
+src/core/career.js   contracts, customers, shop, payouts, save codes
+src/ui/avatar.js     the founder's blocky avatar
 src/core/chapter2.js chapter 2: memory and buses (10 levels)
 src/core/daily.js    puzzle of the day: seeded tables, par, grading, streaks
 src/core/custom.js   player-made levels: spec, recording, grading
@@ -412,6 +439,7 @@ test/ui/smoke.cjs    browser: layouts, touch, share, intro, offline, fps (npm ru
 test/perf.test.js    benchmark: 200-gate board tick and rebuild time
 test/intro.test.js   the intro's AND-gate detector
 test/sw.test.js      precache list and cache version are current
+test/career.test.js  payouts, shop rules, save codes, economy tuning
 test/history.test.js undo/redo, branch drop, toggle-only edits, cap
 test/challenges.test.js starters fail, references pass, near-misses fail
 test/campaign.test.js every level: starter fails, reference solution passes

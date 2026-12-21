@@ -113,6 +113,10 @@
         <span class="glyph or">OR</span>
         <span class="label">OR</span><kbd>O</kbd>
       </button>
+      <button data-tool="nand" title="NAND: off only when every wired input is on. Everything can be built from it">
+        <span class="glyph nand">NAND</span>
+        <span class="label">NAND</span>
+      </button>
       <button data-tool="xor" title="XOR: on when an odd number of wired inputs are on (X)">
         <span class="glyph xor">XOR</span>
         <span class="label">XOR</span><kbd>X</kbd>
@@ -182,6 +186,7 @@
           <button id="ch-next" type="button" hidden>Next →</button>
         </div>
         <p class="ch-learned" hidden></p>
+        <p class="ch-live" hidden></p>
         <ul class="ch-details"></ul>
       </section>
     </div>
@@ -196,6 +201,7 @@
         <button type="button" class="tour-next primary">Next</button>
       </div>
     </section>
+    <div id="milestone" class="milestone" role="status" hidden><canvas class="lb-avatar" width="56" height="56" aria-hidden="true"></canvas><span class="ms-text"></span></div>
     <div id="toast" class="toast" role="status" hidden></div>
     <p class="hint only2d">Drag to draw · <kbd>R</kbd> rotate · Right-drag or Hand to pan · Wheel or pinch to zoom · <kbd>F</kbd> fit</p>
     <p class="hint only3d">Click to place · Right-drag pans · Alt-drag or middle-drag orbits · <kbd>Q</kbd> turn · <kbd>V</kbd> 2D · <kbd>F</kbd> fit</p>
@@ -209,26 +215,60 @@
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 16h10V8h12" /><circle cx="24" cy="22" r="4" /></svg>
           <h1 id="home-title">Sparkloom</h1>
         </div>
-        <span id="stars" class="stars home-stars"></span>
+        <span id="money" class="money" aria-label="Money"></span>
       </header>
-      <p class="home-tag">Wire up logic, one level at a time. Every level is graded by the simulator, and beating par earns extra stars.</p>
+      <section class="hq" aria-label="Your company">
+        <canvas id="hq-avatar" class="avatar" width="72" height="72" aria-hidden="true"></canvas>
+        <div class="hq-text">
+          <b id="hq-company"></b>
+          <span id="hq-founder"></span>
+          <span id="hq-stats" class="muted"></span>
+        </div>
+        <button id="edit-founder" type="button">Edit</button>
+      </section>
       <button id="continue" type="button" class="continue primary">
         <span class="c-kicker"></span>
         <span class="c-title"></span>
       </button>
-      <div id="map" class="map"></div>
+      <section class="board-sec" aria-labelledby="contracts-title">
+        <h2 id="contracts-title">Contract board <span id="contracts-count"></span></h2>
+        <div id="contracts" class="contracts"></div>
+      </section>
+      <section class="board-sec" aria-labelledby="shop-title">
+        <h2 id="shop-title">Tech shop</h2>
+        <div id="shop" class="shop"></div>
+      </section>
       <nav class="more" aria-label="More ways to play">
         <h2>More</h2>
         <div class="more-grid">
-          <button id="go-sandbox" type="button"><b>Sandbox</b><span>Free build, examples, saved boards</span></button>
+          <button id="go-sandbox" type="button"><b>Sandbox</b><span>Free build with every part, examples, saved boards</span></button>
           <button id="daily-btn" type="button"><b>Puzzle of the day</b><span id="daily-sub"></span></button>
           <a href="gallery.html" class="btn"><b>Gallery</b><span>Curated circuits to open and poke</span></a>
           <button id="go-maker" type="button"><b>Level maker</b><span>Turn a board into a level for a friend</span></button>
+          <button id="save-code" type="button"><b>Save code</b><span>Copy or paste a code to move your company</span></button>
+          <button id="replay-intro" type="button"><b>Replay the intro</b><span>The one-minute AND-gate walkthrough</span></button>
         </div>
-        <p class="note">Progress is kept in this browser only. Nothing leaves your device.</p>
+        <p class="note">Your company is kept in this browser only. No accounts, no real money, no ads. Every company in Sparkloom is made up.</p>
       </nav>
     </div>
   </section>
+
+  <dialog id="founder" aria-labelledby="fd-title" class="founder">
+    <form method="dialog" class="dlg">
+      <header class="dlg-head"><h2 id="fd-title">Found your chip company</h2></header>
+      <section class="fd-grid">
+        <canvas id="fd-avatar" class="avatar big" width="128" height="128" aria-hidden="true"></canvas>
+        <div class="fd-fields">
+          <label>Company name <input id="fd-company" type="text" maxlength="40" placeholder="e.g. Brightfield Silicon" autocomplete="off" required></label>
+          <label>Your name <input id="fd-name" type="text" maxlength="40" placeholder="e.g. Sam" autocomplete="off" required></label>
+          <div id="fd-options" class="fd-options"></div>
+        </div>
+      </section>
+      <section class="dlg-foot">
+        <button id="fd-go" type="submit" class="primary" value="go">Open for business</button>
+      </section>
+    </form>
+  </dialog>
 
   <dialog id="board-dialog" aria-labelledby="board-title">
     <form method="dialog" class="dlg">

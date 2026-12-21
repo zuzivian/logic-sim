@@ -7,14 +7,18 @@ import { View3D, webgl2Available } from './ui/view3d.js';
 import { Input } from './ui/input.js';
 import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
-import { LEVELS, levelById, CHAPTERS, starsFor } from './core/campaign.js';
+import { LEVELS, levelById } from './core/campaign.js';
+import {
+  CONTRACTS, CUSTOMERS, SHOP, contractById, newCareer, sanitize, ownedParts, isOpen, missing, canBuy, buy, deliver, dieSize, dieRect, benchLevel, exportCode, importCode,
+} from './core/career.js';
+import { drawAvatar, AVATAR_OPTIONS } from './ui/avatar.js';
 import { localDate, streak, logicCount } from './core/daily.js';
 import { customLevel } from './core/custom.js';
 import { Maker } from './ui/maker.js';
 import { adderN } from './core/examples.js';
 import { Tour } from './ui/tour.js';
 
-const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'delay', 'clock', 'latch', 'dff', 'bus', 'join', 'split', 'display', 'label']);
+const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'nand', 'delay', 'clock', 'latch', 'dff', 'bus', 'join', 'split', 'display', 'label']);
 const NAMES = {
   trace: 'Trace', bridge: 'Bridge', source: 'Spring', switch: 'Toggle', lamp: 'Lamp',
   not: 'NOT', and: 'AND', or: 'OR', xor: 'XOR', delay: 'Delay', clock: 'Clock', latch: 'SR latch', dff: 'D flip-flop', bus: 'Bus', join: 'Join', split: 'Split', display: 'Display', label: 'Label',
@@ -79,6 +83,15 @@ const app = {
       grid.remove(x, y);
       if (this.selected && this.selected[0] === x && this.selected[1] === y) this.select(null);
     } else if (PLACEABLE.has(tool)) {
+      const k = activeContract();
+      if (k && !allowedParts().has(tool)) {
+        if (first) toast('That part is locked. Buy it in the tech shop.');
+        return;
+      }
+      if (k && app.die && (x < app.die.x0 || x > app.die.x1 || y < app.die.y0 || y > app.die.y1)) {
+        if (first) toast('That is off the die. A bigger die is in the tech shop.');
+        return;
+      }
       if (cell && first && cell.type === tool) {
         // Clicking a part with its own tool flips or turns it.
         if (tool === 'switch') engine.toggle(x, y, now);
@@ -146,6 +159,7 @@ const app = {
   // Autosave shortly after any change.
   markDirty() {
     this.editedSinceLoad = true;
+    liveCheck();
     if (!this.inStroke) this.commitHistory();
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => storage.autosave(this.fullData()), 400);
@@ -179,6 +193,7 @@ const app = {
     challengeCard.build(meta);
     readout.update();
     if (fit) this.fit();
+    refreshLocks();
   },
 
   // Fit the board below any overlay cards in the top-left corner.
@@ -314,6 +329,10 @@ const app = {
   },
 
   setTool(tool) {
+    if (activeContract() && PLACEABLE.has(tool) && !allowedParts().has(tool)) {
+      toast('That part is locked. Buy it in the tech shop.');
+      return;
+    }
     this.tool = tool;
     view.tool = tool;
     view.ghost = { dir: this.defaults.dir, delay: this.defaults.delay, period: this.defaults.period, bit: this.defaults.bit };
@@ -435,8 +454,75 @@ function markSolved(id) {
     /* storage blocked: the badge just won't persist */
   }
 }
-// The home screen is the campaign map: chapters, level tiles with stars, and
-// a Continue button for the next unsolved level.
+// Career: your company, money and shop unlocks, saved in this browser.
+const CAREER_KEY = 'sparkloom.career.v1';
+const career = (() => {
+  try {
+    return sanitize(JSON.parse(localStorage.getItem(CAREER_KEY) || 'null'));
+  } catch {
+    return newCareer();
+  }
+})();
+function saveCareer() {
+  try {
+    localStorage.setItem(CAREER_KEY, JSON.stringify(career));
+  } catch {
+    /* storage blocked: progress lasts this visit */
+  }
+}
+const money = (n) => `$${n.toLocaleString('en-US')}`;
+const shopName = (id) => (SHOP.find((s) => s.id === id) || {}).name || id;
+// The contract on the board right now, if any (sandbox boards have none).
+const activeContract = () => (app.meta && app.meta.challenge ? contractById(app.meta.challenge) : null);
+// Parts you may place: what you own, plus whatever the customer's starter came with.
+function allowedParts() {
+  return new Set([...ownedParts(career), ...(app.starterTypes || [])]);
+}
+function refreshLocks() {
+  const k = activeContract();
+  if (k) {
+    // the customer's starter decides the die's position and the parts it came with
+    const g = k.level.build();
+    app.starterTypes = [...new Set([...g.cells.values()].map((c) => c.type))];
+    app.die = dieRect(g.bounds(), dieSize(career));
+  }
+  const ok = allowedParts();
+  for (const b of document.querySelectorAll('[data-tool]')) {
+    const t = b.dataset.tool;
+    const locked = !!k && PLACEABLE.has(t) && !ok.has(t);
+    b.classList.toggle('locked', locked);
+    if (locked) b.dataset.lockedTitle = 'Locked. Buy it in the tech shop on the home screen.';
+  }
+  view.die = k ? app.die : null;
+}
+// Lab test bench: re-verify the contract quietly after each edit.
+function liveCheck() {
+  clearTimeout(liveCheck.timer);
+  if (!activeContract() || benchLevel(career) < 2) return;
+  liveCheck.timer = setTimeout(() => {
+    const ch = challengeCard.level;
+    if (!ch) return;
+    const r = ch.check(grid, app.meta);
+    const ok = r.details.filter((d) => d.ok).length;
+    const el = document.querySelector('#challenge .ch-live');
+    el.hidden = false;
+    el.textContent = r.pass ? 'Live bench: all checks pass. Press Check to ship.' : `Live bench: ${ok} of ${r.details.length} pass`;
+    el.classList.toggle('ok', r.pass);
+  }, 500);
+}
+function milestone(text) {
+  const el = document.getElementById('milestone');
+  if (home.open) document.body.append(el);
+  else document.getElementById('stage').append(el);
+  el.querySelector('.ms-text').textContent = text;
+  drawAvatar(el.querySelector('canvas'), career.avatar, 56);
+  el.hidden = false;
+  clearTimeout(milestone.timer);
+  milestone.timer = setTimeout(() => (el.hidden = true), 3600);
+}
+
+// The home screen is company HQ: your founder and money, the contract board
+// (the campaign levels, as orders from customers) and the tech shop.
 const home = {
   el: document.getElementById('home'),
   get open() {
@@ -446,14 +532,20 @@ const home = {
     this.render();
     this.el.hidden = false;
     document.body.classList.add('at-home');
+    if (!career.company) founderDialog.open(true);
   },
   hide() {
     this.el.hidden = true;
     document.body.classList.remove('at-home');
     view.resize();
   },
-  // Open a level, keeping work in progress if the board already holds it.
+  // Open a contract, keeping work in progress if the board already holds it.
   play(id) {
+    const k = contractById(id);
+    if (k && !isOpen(career, k)) {
+      toast(`Needs ${missing(career, k).map(shopName).join(' and ')} from the tech shop.`);
+      return;
+    }
     if (app.meta.challenge !== id) {
       if (app.editedSinceLoad && grid.cells.size && !app.meta.challenge && !confirm('Leave this sandbox board? Save it first to keep it.')) return;
       app.loadChallenge(id);
@@ -467,64 +559,174 @@ const home = {
     const n = streak(solvedDaily, today);
     document.getElementById('daily-sub').textContent =
       (solvedDaily[today] !== undefined ? `★ solved with ${solvedDaily[today]} parts` : 'A new one every day') + (n ? ` · ${n}-day streak` : '');
-    const solved = solvedSet();
-    const best = bestScores();
-    const stars = (l) => (solved.has(l.id) ? Math.max(1, starsFor(l, best[l.id])) : 0);
-    const total = LEVELS.reduce((t, l) => t + stars(l), 0);
-    document.getElementById('stars').textContent = `${total} / ${LEVELS.length * 3} ★`;
-    const next = LEVELS.find((l) => !solved.has(l.id));
+    document.getElementById('money').textContent = money(career.money);
+    drawAvatar(document.getElementById('hq-avatar'), career.avatar, 72);
+    document.getElementById('hq-company').textContent = career.company || 'Your company';
+    document.getElementById('hq-founder').textContent = career.founder ? `Founded by ${career.founder}` : '';
+    const doneN = Object.keys(career.done).length;
+    document.getElementById('hq-stats').textContent = `${doneN} of ${CONTRACTS.length} contracts shipped · ${money(career.earned)} earned · ${career.owned.length} of ${SHOP.length} upgrades`;
+    document.getElementById('contracts-count').textContent = `${doneN} / ${CONTRACTS.length}`;
+
+    const next = CONTRACTS.find((k) => !career.done[k.id] && isOpen(career, k));
+    const blocked = CONTRACTS.find((k) => !career.done[k.id] && !isOpen(career, k));
     const cont = document.getElementById('continue');
-    const first = !tour.seen() && !solved.size;
-    cont.querySelector('.c-kicker').textContent = first ? 'New here? A one-minute intro, then level 1' : next ? (solved.size ? 'Continue' : 'Start') : 'Every level solved';
-    cont.querySelector('.c-title').textContent = first ? 'Start playing' : next ? `Level ${next.number} · ${next.name}` : 'Try the puzzle of the day';
+    const first = !tour.seen() && !doneN;
+    cont.querySelector('.c-kicker').textContent = first ? 'New here? A one-minute intro, then your first order' : next ? 'Next contract' : blocked ? 'Visit the tech shop' : 'Every contract shipped';
+    cont.querySelector('.c-title').textContent = first
+      ? 'Start playing'
+      : next
+        ? `${CUSTOMERS[next.customer].name} · ${next.order}`
+        : blocked
+          ? `${blocked.order} needs ${missing(career, blocked).map(shopName).join(' and ')}`
+          : 'Try the puzzle of the day';
     cont.onclick = () => {
       if (first) {
         this.hide();
         tour.start({ fromHome: true });
       } else if (next) this.play(next.id);
+      else if (blocked) document.getElementById('shop-title').scrollIntoView({ behavior: 'smooth' });
       else document.getElementById('daily-btn').click();
     };
-    const map = document.getElementById('map');
-    map.replaceChildren();
-    for (const chapter of CHAPTERS) {
-      const levels = LEVELS.filter((l) => l.chapter === chapter.n);
-      const got = levels.reduce((t, l) => t + stars(l), 0);
-      const sec = document.createElement('section');
-      const h = document.createElement('h2');
-      h.append(
-        Object.assign(document.createElement('span'), { textContent: `Chapter ${chapter.n} · ${chapter.name}` }),
-        Object.assign(document.createElement('span'), { textContent: `${got} / ${levels.length * 3} ★` }),
-      );
-      const box = Object.assign(document.createElement('div'), { className: 'map-levels' });
-      for (const l of levels) {
-        const k = stars(l);
-        const bs = best[l.id];
-        const t = Object.assign(document.createElement('button'), { type: 'button', className: 'tile' });
-        if (k) t.classList.add('solved');
-        if (l === next) t.classList.add('next');
-        const st = Object.assign(document.createElement('span'), { className: 't-stars' });
-        st.append(Object.assign(document.createElement('b'), { textContent: '★'.repeat(k) }), '☆'.repeat(3 - k));
-        const par = `par ${l.par.gates}`;
-        const foot = Object.assign(document.createElement('span'), { className: 't-foot' });
-        foot.append(st, Object.assign(document.createElement('span'), { textContent: bs ? `${bs.parts} / ${par}` : par }));
-        t.append(
-          Object.assign(document.createElement('span'), { className: 't-num', textContent: `Level ${l.number}` }),
-          Object.assign(document.createElement('span'), { className: 't-name', textContent: l.name }),
-          foot,
-        );
-        const ticks = (n) => `${n} tick${n === 1 ? '' : 's'}`;
-        t.title = `${l.brief}\nPar: ${l.par.gates} gate${l.par.gates === 1 ? '' : 's'}${l.par.ticks ? `, settles in ${ticks(l.par.ticks)}` : ''}` +
-          (bs ? `\nBest: ${bs.parts} gate${bs.parts === 1 ? '' : 's'}${bs.ticks ? `, ${ticks(bs.ticks)}` : ''}` : '') +
-          '\n★ solve · ★★ at par gates · ★★★ par gates and ticks';
-        t.setAttribute('aria-label', `Level ${l.number}: ${l.name}, ${k} of 3 stars${l === next ? ', up next' : ''}`);
-        t.addEventListener('click', () => this.play(l.id));
-        box.append(t);
+
+    const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text !== undefined ? { textContent: text } : {});
+    const box = document.getElementById('contracts');
+    box.replaceChildren();
+    const rank = (k) => (career.done[k.id] ? 1 : isOpen(career, k) ? 0 : 2);
+    for (const k of [...CONTRACTS].sort((a, b) => rank(a) - rank(b) || a.number - b.number)) {
+      const cust = CUSTOMERS[k.customer];
+      const d = career.done[k.id];
+      const open = isOpen(career, k);
+      const card = el('button', 'card');
+      card.type = 'button';
+      if (d) card.classList.add('done');
+      if (!open) card.classList.add('locked');
+      if (k === next) card.classList.add('next');
+      const top = el('div', 'k-top');
+      const logo = el('span', 'logo', cust.name[0]);
+      logo.style.background = cust.color;
+      top.append(logo, el('span', '', `${cust.name} · ${cust.tag}`));
+      const foot = el('div', 'k-foot');
+      const bonuses = Object.keys(k.targets);
+      foot.append(el('span', 'chip pay', d ? `paid ${money(d.paid)}` : `${money(k.base)} + ${money(k.bonus)} × ${bonuses.length}`));
+      const label = { area: (v) => `≤${v} gate${v === 1 ? '' : 's'}`, latency: (v) => `≤${v} tick${v === 1 ? '' : 's'}`, power: (v) => `≤${v} flips` };
+      for (const m of bonuses) foot.append(el('span', d && d.metrics[m] ? 'chip got' : 'chip', `${d && d.metrics[m] ? '★' : '☆'} ${m} ${label[m](k.targets[m])}`));
+      if (!open) foot.append(el('span', 'chip lock', `needs ${missing(career, k).map(shopName).join(', ')}`));
+      card.append(top, el('span', 'k-title', k.order), el('span', 'k-brief', k.level.brief), foot);
+      card.setAttribute('aria-label', `${cust.name}: ${k.order}. ${d ? 'Shipped.' : open ? `Pays ${money(k.base)}.` : 'Locked.'}`);
+      card.addEventListener('click', () => this.play(k.id));
+      box.append(card);
+    }
+
+    const shop = document.getElementById('shop');
+    shop.replaceChildren();
+    for (const item of SHOP) {
+      const owned = career.owned.includes(item.id);
+      const card = el('div', 'card');
+      if (owned) card.classList.add('owned');
+      const title = el('span', 'k-title');
+      title.append(el('span', '', item.name), el('span', 'price', owned ? 'owned' : money(item.cost)));
+      card.append(title, el('span', 'k-brief', item.desc));
+      if (!owned) {
+        const btn = el('button', canBuy(career, item) ? 'primary' : '', item.requires && !career.owned.includes(item.requires) ? `Needs ${shopName(item.requires)}` : 'Buy');
+        btn.type = 'button';
+        btn.disabled = !canBuy(career, item);
+        btn.dataset.buy = item.id;
+        btn.addEventListener('click', () => {
+          if (!buy(career, item.id)) return;
+          saveCareer();
+          this.render();
+          milestone(`${career.company || 'Your company'} unlocked ${item.name}!`);
+        });
+        card.append(btn);
       }
-      sec.append(h, box);
-      map.append(sec);
+      shop.append(card);
     }
   },
 };
+
+// Founder setup: company and founder names plus a blocky avatar.
+const founderDialog = {
+  el: document.getElementById('founder'),
+  draft: null,
+  open(first = false) {
+    this.first = first;
+    this.draft = { ...career.avatar };
+    document.getElementById('fd-company').value = career.company;
+    document.getElementById('fd-name').value = career.founder;
+    document.getElementById('fd-title').textContent = first ? 'Found your chip company' : 'Your company';
+    document.getElementById('fd-go').textContent = first ? 'Open for business' : 'Save';
+    this.renderOptions();
+    if (!this.el.open) this.el.showModal();
+  },
+  renderOptions() {
+    const box = document.getElementById('fd-options');
+    box.replaceChildren();
+    const rows = [
+      ['hair', 'Hair', AVATAR_OPTIONS.hair.map((n) => [n])],
+      ['hairColor', 'Colour', AVATAR_OPTIONS.hairColor],
+      ['glasses', 'Glasses', AVATAR_OPTIONS.glasses.map((n) => [n])],
+      ['top', 'Top', AVATAR_OPTIONS.top],
+      ['skin', 'Skin', AVATAR_OPTIONS.skin.map((c, i) => [`Tone ${i + 1}`, c])],
+    ];
+    for (const [key, label, opts] of rows) {
+      const row = Object.assign(document.createElement('div'), { className: 'fd-row' });
+      row.append(Object.assign(document.createElement('span'), { textContent: label }));
+      opts.forEach(([name, color], i) => {
+        const b = Object.assign(document.createElement('button'), { type: 'button' });
+        b.setAttribute('aria-pressed', String(this.draft[key] === i));
+        b.setAttribute('aria-label', `${label}: ${name}`);
+        if (color) {
+          const sw = Object.assign(document.createElement('span'), { className: 'swatch' });
+          sw.style.background = color;
+          b.append(sw);
+          if (key !== 'skin') b.append(` ${name}`);
+        } else b.textContent = name;
+        b.addEventListener('click', () => {
+          this.draft[key] = i;
+          this.renderOptions();
+        });
+        row.append(b);
+      });
+      box.append(row);
+    }
+    drawAvatar(document.getElementById('fd-avatar'), this.draft, 128);
+  },
+  save() {
+    career.company = document.getElementById('fd-company').value.trim().slice(0, 40) || 'Brightfield Silicon';
+    career.founder = document.getElementById('fd-name').value.trim().slice(0, 40) || 'Founder';
+    career.avatar = { ...this.draft };
+    saveCareer();
+    home.render();
+  },
+};
+document.getElementById('founder').addEventListener('close', () => {
+  if (founderDialog.el.returnValue === 'go' || founderDialog.first) founderDialog.save();
+});
+document.getElementById('founder').addEventListener('cancel', (e) => {
+  if (founderDialog.first) e.preventDefault(); // name the company first
+});
+document.getElementById('edit-founder').addEventListener('click', () => founderDialog.open(false));
+document.getElementById('save-code').addEventListener('click', () => {
+  const code = exportCode(career);
+  try {
+    navigator.clipboard.writeText(code);
+  } catch {
+    /* the prompt shows it anyway */
+  }
+  const v = prompt('This is your save code (copied). To move a company here, paste its code and press OK.', code);
+  if (!v || v.trim() === code) return;
+  try {
+    const next = importCode(v);
+    if (!confirm(`Replace ${career.company || 'your company'} with ${next.company || 'that company'}?`)) return;
+    Object.keys(career).forEach((k) => delete career[k]);
+    Object.assign(career, next);
+    saveCareer();
+    home.render();
+    toast(`Welcome back, ${career.founder || 'founder'}.`);
+  } catch {
+    toast('That save code could not be read.');
+  }
+});
 document.getElementById('home-btn').addEventListener('click', () => home.show());
 document.getElementById('go-sandbox').addEventListener('click', () => {
   if (app.meta.challenge) app.loadExample('gallery'); // leave the level; the sandbox starts on the example board
@@ -605,6 +807,7 @@ function clearBoard() {
   app.select(null);
   engine.settle(performance.now());
   app.markDirty();
+  refreshLocks();
 }
 document.getElementById('clear').addEventListener('click', () => {
   if (grid.cells.size && !confirm('Clear the whole board?')) return;
@@ -652,17 +855,30 @@ const challengeCard = {
     this.el.hidden = !ch;
     this.el.classList.remove('solved');
     if (!ch) return;
-    this.el.querySelector('.ch-name').textContent =
-      ch.daily ? ch.name : ch.custom ? `Player level · ${ch.name}` : `Level ${ch.number} of ${LEVELS.length} · ${ch.name}`;
+    const k = contractById(ch.id);
+    this.el.querySelector('.ch-name').textContent = ch.daily
+      ? ch.name
+      : ch.custom
+        ? `Player level · ${ch.name}`
+        : k
+          ? `${CUSTOMERS[k.customer].name} · ${k.order}`
+          : `Level ${ch.number} of ${LEVELS.length} · ${ch.name}`;
     this.renderTable(ch);
     this.el.querySelector('.ch-learned').hidden = true;
+    this.el.querySelector('.ch-live').hidden = true;
     this.el.querySelector('#ch-next').hidden = true;
     // Small screens start with the card folded so the board stays visible.
     this.el.classList.toggle('collapsed', innerHeight < 600 || innerWidth < 420);
     this.el.querySelector('.ch-brief').textContent = ch.brief;
     this.el.querySelector('.ch-hint p').textContent = ch.hint;
     this.el.querySelector('.ch-hint').open = false;
-    this.el.querySelector('.ch-summary').textContent = solvedSet().has(ch.id) ? 'Solved before. Check again any time.' : '';
+    const d = k && career.done[k.id];
+    const terms = k
+      ? `Pays ${money(k.base)}, plus ${money(k.bonus)} each for ${Object.entries(k.targets)
+        .map(([m, v]) => (m === 'area' ? `≤${v} gates` : m === 'latency' ? `≤${v} ticks` : `≤${v} output flips`))
+        .join(', ')}.`
+      : '';
+    this.el.querySelector('.ch-summary').textContent = d ? `Shipped (${money(d.paid)} so far). Beat a target for bonus pay.` : terms;
     this.el.querySelector('.ch-details').replaceChildren();
   },
   check() {
@@ -671,14 +887,18 @@ const challengeCard = {
     const r = ch.check(grid, app.meta);
     this.el.classList.toggle('solved', r.pass);
     this.el.querySelector('.ch-summary').textContent = r.summary;
-    // Failures first, then a few passes for reassurance.
-    const rows = [...r.details.filter((d) => !d.ok), ...r.details.filter((d) => d.ok)].slice(0, 8);
+    // Failures first, then a few passes for reassurance. On a contract the
+    // basic test bench keeps the vectors hidden and shows only the first failure.
+    const k = activeContract();
+    const bench = k ? benchLevel(career) : 2;
+    let rows = [...r.details.filter((d) => !d.ok), ...r.details.filter((d) => d.ok)].slice(0, 8);
+    if (bench === 0) rows = rows.filter((d) => !d.ok).slice(0, 1);
     this.el.querySelector('.ch-details').replaceChildren(
       ...rows.map((d) => Object.assign(document.createElement('li'), { className: d.ok ? '' : 'bad', textContent: d.text })),
     );
     this.el.classList.remove('collapsed'); // show what failed, or what you learned
     const parts = logicCount(grid);
-    const score = `${parts} gate${parts === 1 ? '' : 's'}${r.ticks ? ` · settles in ${r.ticks} tick${r.ticks === 1 ? '' : 's'}` : ''}`;
+    const score = `${parts} gate${parts === 1 ? '' : 's'}${r.ticks ? ` · settles in ${r.ticks} tick${r.ticks === 1 ? '' : 's'}` : ''}${r.power !== undefined && bench ? ` · ${r.power} flips` : ''}`;
     if (r.pass && ch.daily) {
       const solved = dailySolved();
       solved[ch.date] = Math.min(solved[ch.date] ?? Infinity, r.parts);
@@ -691,6 +911,30 @@ const challengeCard = {
     if (r.pass && ch.custom) {
       app.emit('solved', ch.id);
       this.el.querySelector('.ch-summary').textContent = `★ Solved: ${score}.`;
+      return;
+    }
+    if (r.pass && k) {
+      markSolved(ch.id);
+      app.emit('solved', ch.id);
+      const first = !Object.keys(career.done).length;
+      const res = deliver(career, k, { parts, ticks: r.ticks, power: r.power });
+      saveCareer();
+      const cust = CUSTOMERS[k.customer].name;
+      const met = Object.keys(k.targets).filter((m) => res.metrics[m]);
+      const stars = Object.keys(k.targets).map((m) => `${res.metrics[m] ? '★' : '☆'} ${m}`).join('  ');
+      this.el.querySelector('.ch-summary').textContent = res.paid
+        ? `★ Shipped! ${cust} paid ${money(res.paid)}. ${score}.`
+        : `★ Passes again: ${score}. No new bonus this time.`;
+      const learned = this.el.querySelector('.ch-learned');
+      learned.hidden = false;
+      learned.textContent = `${stars}${met.length < Object.keys(k.targets).length ? ' · beat the targets for bonus pay' : ''}${ch.learned ? ` · What you learned: ${ch.learned}` : ''}`;
+      const next = CONTRACTS.find((c) => !career.done[c.id] && isOpen(career, c));
+      const btn = this.el.querySelector('#ch-next');
+      btn.hidden = false;
+      btn.textContent = next ? `Next: ${next.order} →` : 'Back to HQ →';
+      btn.dataset.next = next ? next.id : '';
+      if (first) milestone(`${cust} is your first customer! ${money(res.paid)} in the bank.`);
+      else if (res.paid) toast(`${cust} paid ${money(res.paid)}. Balance ${money(career.money)}.`);
       return;
     }
     if (r.pass) {
@@ -784,6 +1028,12 @@ document.querySelector('#challenge .ch-name').addEventListener('click', () => {
   challengeCard.el.classList.toggle('collapsed');
 });
 document.getElementById('ch-next').addEventListener('click', () => {
+  const nextId = document.getElementById('ch-next').dataset.next;
+  if (activeContract()) {
+    if (nextId) home.play(nextId);
+    else home.show();
+    return;
+  }
   const cur = levelById(challengeCard.id);
   const next = cur && LEVELS[cur.number];
   if (next) app.loadChallenge(next.id);
@@ -990,6 +1240,10 @@ const tour = new Tour(app, document.getElementById('tour'), {
   },
 });
 document.getElementById('help').addEventListener('click', () => tour.start());
+document.getElementById('replay-intro').addEventListener('click', () => {
+  home.hide();
+  tour.start();
+});
 
 app.setTool('hand');
 app.setPlaying(true);

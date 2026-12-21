@@ -10,7 +10,7 @@ const SAMPLE = {
   trace: {}, bridge: {}, bus: {}, source: {}, lamp: {}, display: {},
   switch: { on: true },
   label: { text: 'hello' },
-  not: { dir: 1 }, and: { dir: 2 }, or: { dir: 3 }, xor: { dir: 0 },
+  not: { dir: 1 }, and: { dir: 2 }, or: { dir: 3 }, xor: { dir: 0 }, nand: { dir: 1 },
   latch: { dir: 1 }, dff: { dir: 2 },
   delay: { dir: 3, delay: 5 },
   clock: { period: 6 },
