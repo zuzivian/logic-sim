@@ -202,6 +202,11 @@
       </div>
     </section>
     <div id="milestone" class="milestone" role="status" hidden><canvas class="lb-avatar" width="56" height="56" aria-hidden="true"></canvas><span class="ms-text"></span></div>
+    <div id="level-banner" class="level-banner" hidden aria-live="polite">
+      <span class="lb-kicker"></span>
+      <b class="lb-title"></b>
+      <span class="lb-text"></span>
+    </div>
     <div id="toast" class="toast" role="status" hidden></div>
     <p class="hint only2d">Drag to draw · <kbd>R</kbd> rotate · Right-drag or Hand to pan · Wheel or pinch to zoom · <kbd>F</kbd> fit</p>
     <p class="hint only3d">Click to place · Right-drag pans · Alt-drag or middle-drag orbits · <kbd>Q</kbd> turn · <kbd>V</kbd> 2D · <kbd>F</kbd> fit</p>
@@ -247,6 +252,7 @@
           <button id="go-maker" type="button"><b>Level maker</b><span>Turn a board into a level for a friend</span></button>
           <button id="save-code" type="button"><b>Save code</b><span>Copy or paste a code to move your company</span></button>
           <button id="replay-intro" type="button"><b>Replay the intro</b><span>The one-minute AND-gate walkthrough</span></button>
+          <button id="sound-toggle" type="button" aria-pressed="false"><b>Sound: off</b><span>A chime when you solve a level</span></button>
         </div>
         <p class="note">Your company is kept in this browser only. No accounts, no real money, no ads. Every company in Sparkloom is made up.</p>
       </nav>

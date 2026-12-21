@@ -4,6 +4,7 @@ import { EXAMPLES } from './core/examples.js';
 import { boardToData, dataToBoard, packBoard, unpackBoard } from './core/serialize.js';
 import { View } from './ui/view.js';
 import { View3D, webgl2Available } from './ui/view3d.js';
+import { Moments, goalCells, chime, sound } from './ui/fx.js';
 import { Input } from './ui/input.js';
 import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
@@ -42,6 +43,8 @@ const view2d = new View(canvas, engine);
 let view3d = null;
 let view = view2d;
 const VIEW_KEY = 'sparkloom.view.v1';
+const moments = new Moments(); // goal tags and solve bursts, drawn by either view
+view2d.moments = moments;
 
 const app = {
   tool: 'hand',
@@ -365,6 +368,7 @@ function setViewMode(mode, { save = true } = {}) {
   if (mode === '3d' && !view3d) {
     try {
       view3d = new View3D(glCanvas, canvas, engine);
+      view3d.moments = moments;
     } catch {
       mode = '2d'; // no WebGL2 here: stay flat
     }
@@ -521,6 +525,42 @@ function milestone(text) {
   milestone.timer = setTimeout(() => (el.hidden = true), 3600);
 }
 
+// Load a level and introduce it: a title banner, "goal" tags over the lamps
+// it wants lit, and in 3D a camera flight from those lamps out to the board.
+function playLevel(id) {
+  app.loadChallenge(id);
+  app.fit();
+  const ch = levelById(id);
+  if (!ch) return;
+  const goals = goalCells(grid);
+  const now = performance.now();
+  const flies = !!view.flyover && !view.reducedMotion;
+  if (flies) view.flyover(goals, now);
+  moments.showGoals(goals, now, flies ? 300 : 0);
+  const k = contractById(id);
+  if (k) banner(`New contract · ${CUSTOMERS[k.customer].name}`, k.order, ch.brief);
+  else banner(ch.daily ? 'Puzzle of the day' : `Level ${ch.number} of ${LEVELS.length}`, ch.name, ch.brief);
+}
+const bannerEl = document.getElementById('level-banner');
+function banner(kicker, title, text) {
+  bannerEl.querySelector('.lb-kicker').textContent = kicker;
+  bannerEl.querySelector('.lb-title').textContent = title;
+  bannerEl.querySelector('.lb-text').textContent = text;
+  bannerEl.hidden = false;
+  bannerEl.classList.remove('show', 'solved');
+  void bannerEl.offsetWidth; // restart the animation
+  bannerEl.classList.add('show');
+  clearTimeout(banner.timer);
+  banner.timer = setTimeout(() => (bannerEl.hidden = true), 3400);
+}
+// The solve moment: lamps burst, a banner with the stars, and a chime if sound is on.
+function celebrate(stars, text, kicker = 'Solved', of = 3) {
+  moments.burst(goalCells(grid), performance.now());
+  banner(kicker, stars ? `${'★'.repeat(stars)}${'☆'.repeat(Math.max(0, of - stars))}` : '★', text);
+  bannerEl.classList.add('solved');
+  chime(stars || 1);
+}
+
 // The home screen is company HQ: your founder and money, the contract board
 // (the campaign levels, as orders from customers) and the tech shop.
 const home = {
@@ -546,12 +586,11 @@ const home = {
       toast(`Needs ${missing(career, k).map(shopName).join(' and ')} from the tech shop.`);
       return;
     }
-    if (app.meta.challenge !== id) {
-      if (app.editedSinceLoad && grid.cells.size && !app.meta.challenge && !confirm('Leave this sandbox board? Save it first to keep it.')) return;
-      app.loadChallenge(id);
-    }
+    const fresh = app.meta.challenge !== id;
+    if (fresh && app.editedSinceLoad && grid.cells.size && !app.meta.challenge && !confirm('Leave this sandbox board? Save it first to keep it.')) return;
     this.hide();
-    app.fit();
+    if (fresh) playLevel(id);
+    else app.fit();
   },
   render() {
     const today = localDate();
@@ -732,6 +771,17 @@ document.getElementById('go-sandbox').addEventListener('click', () => {
   if (app.meta.challenge) app.loadExample('gallery'); // leave the level; the sandbox starts on the example board
   home.hide();
 });
+const soundBtn = document.getElementById('sound-toggle');
+const showSound = () => {
+  soundBtn.querySelector('b').textContent = `Sound: ${sound.on ? 'on' : 'off'}`;
+  soundBtn.setAttribute('aria-pressed', String(sound.on));
+};
+showSound();
+soundBtn.addEventListener('click', () => {
+  sound.on = !sound.on;
+  showSound();
+  chime(1); // a preview, so you know what you turned on
+});
 document.getElementById('go-maker').addEventListener('click', () => {
   home.hide();
   maker.open();
@@ -904,12 +954,14 @@ const challengeCard = {
       solved[ch.date] = Math.min(solved[ch.date] ?? Infinity, r.parts);
       saveDaily(solved);
       app.emit('solved', ch.id);
+      celebrate(0, `Today's puzzle in ${r.parts} part${r.parts === 1 ? '' : 's'}.`);
       this.el.querySelector('.ch-summary').textContent =
         `★ ${r.summary}${r.ticks ? ` Settles in ${r.ticks} tick${r.ticks === 1 ? '' : 's'}.` : ''} Best today: ${solved[ch.date]}. Streak: ${streak(solved)} day${streak(solved) === 1 ? '' : 's'}.`;
       return;
     }
     if (r.pass && ch.custom) {
       app.emit('solved', ch.id);
+      celebrate(0, ch.name);
       this.el.querySelector('.ch-summary').textContent = `★ Solved: ${score}.`;
       return;
     }
@@ -933,6 +985,7 @@ const challengeCard = {
       btn.hidden = false;
       btn.textContent = next ? `Next: ${next.order} →` : 'Back to HQ →';
       btn.dataset.next = next ? next.id : '';
+      celebrate(met.length, res.paid ? `${cust} paid ${money(res.paid)}` : 'No new bonus this time', 'Shipped', Object.keys(k.targets).length);
       if (first) milestone(`${cust} is your first customer! ${money(res.paid)} in the bank.`);
       else if (res.paid) toast(`${cust} paid ${money(res.paid)}. Balance ${money(career.money)}.`);
       return;
@@ -948,6 +1001,7 @@ const challengeCard = {
       };
       saveBest(best);
       const b = best[ch.id];
+      celebrate(0, score);
       this.el.querySelector('.ch-summary').textContent =
         `★ Solved: ${score}. Best: ${b.parts} gate${b.parts === 1 ? '' : 's'}${b.ticks ? `, ${b.ticks} tick${b.ticks === 1 ? '' : 's'}` : ''}.`;
       const learned = this.el.querySelector('.ch-learned');
@@ -1018,9 +1072,8 @@ function saveDaily(v) {
 }
 document.getElementById('daily-btn').addEventListener('click', () => {
   if (app.editedSinceLoad && grid.cells.size && !confirm('Replace this board? Save it first to keep it.')) return;
-  app.loadChallenge(`daily-${localDate()}`);
   home.hide();
-  app.fit();
+  playLevel(`daily-${localDate()}`);
 });
 
 document.getElementById('ch-check').addEventListener('click', () => challengeCard.check());
@@ -1036,7 +1089,7 @@ document.getElementById('ch-next').addEventListener('click', () => {
   }
   const cur = levelById(challengeCard.id);
   const next = cur && LEVELS[cur.number];
-  if (next) app.loadChallenge(next.id);
+  if (next) playLevel(next.id);
   else home.show(); // the last level: back to the map
 });
 
@@ -1234,10 +1287,7 @@ const tour = new Tour(app, document.getElementById('tour'), {
     app.fit();
     view.zoomAt(...view.cellCenter(0, 0), 1.6); // big cells for a first try
   },
-  level1: () => {
-    app.loadChallenge('wire');
-    app.fit();
-  },
+  level1: () => playLevel('wire'),
 });
 document.getElementById('help').addEventListener('click', () => tour.start());
 document.getElementById('replay-intro').addEventListener('click', () => {

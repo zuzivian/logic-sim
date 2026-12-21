@@ -39,6 +39,7 @@ export class Input {
   }
 
   down(e) {
+    this.view.skipFly?.(); // touching the board ends a level-intro flyover
     this.canvas.setPointerCapture(e.pointerId);
     const p = this.pos(e);
     this.pointers.set(e.pointerId, p);
@@ -188,6 +189,7 @@ export class Input {
 
   wheel(e) {
     e.preventDefault();
+    this.view.skipFly?.();
     const [sx, sy] = this.pos(e);
     // Trackpad pinch arrives as ctrl+wheel; a mouse wheel as big integer
     // steps. Anything else (two-finger trackpad scroll) pans.

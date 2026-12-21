@@ -11,6 +11,7 @@
 import { DIRS, nodeCell } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
 import { CELL, GATE_STYLE, PALETTE } from './view.js';
+import { MOTES, drawGoalTag } from './fx.js';
 
 const ISO_PITCH = Math.atan(1 / Math.SQRT2); // 35.26°, true isometric
 const QUALITY_LEVELS = [1, 0.75, 0.5, 0.375];
@@ -415,6 +416,33 @@ export class View3D {
     this.panBy(this.w / 2 - sx, top + h / 2 - sy);
   }
 
+  camState() {
+    return { tx: this.tx, tz: this.tz, zoom: this.zoom, yaw: this.yaw, pitch: this.pitch };
+  }
+
+  setCam(c) {
+    Object.assign(this, c);
+  }
+
+  // Level intro: start close on the goal lamps at a low swung angle, hold a
+  // beat, then glide out to the fitted view (which must already be set).
+  flyover(goals, now = performance.now()) {
+    this.fly = null;
+    if (this.reducedMotion || !goals.length) return;
+    const end = this.camState();
+    const gx = goals.reduce((t, g) => t + g[0] + 0.5, 0) / goals.length;
+    const gz = goals.reduce((t, g) => t + g[1] + 0.5, 0) / goals.length;
+    const start = { tx: gx, tz: gz, zoom: Math.min(3, Math.max(end.zoom * 2.2, 1.6)), yaw: end.yaw - Math.PI / 3, pitch: Math.min(1.1, end.pitch + 0.3) };
+    this.setCam(start);
+    this.fly = { from: start, to: end, t0: now + 700, ms: 1800 };
+  }
+
+  skipFly() {
+    if (!this.fly) return;
+    this.setCam(this.fly.to);
+    this.fly = null;
+  }
+
   waveT(changeAt, dist, netIdx, now, windowMs) {
     if (changeAt === -Infinity) return Infinity;
     const net = this.engine.nets[netIdx];
@@ -530,7 +558,10 @@ export class View3D {
         return;
       }
       case 'lamp': {
-        const g = ghost ? 0 : this.lampGlow(st, now, windowMs);
+        let g = ghost ? 0 : this.lampGlow(st, now, windowMs);
+        // solve moment: every goal lamp lights up, then eases back to the sim's state
+        const bt = this.moments && this.moments.burstT(now);
+        if (bt !== null && bt !== undefined) g = Math.max(g, 1 - Math.max(0, bt - 1) / 0.6);
         this.box(cx, 0.06, cz, 0.8, 0.12, 0.8, C.plate);
         this.box(cx, 0.4, cz, 0.62, 0.56, 0.62, mix(C.lampOff, C.lampOn, g), g);
         if (g > 0.05) this.glows.push([cx, cz, g]);
@@ -559,6 +590,14 @@ export class View3D {
 
   render(now, windowMs) {
     this.pace(now);
+    if (this.fly) {
+      const f = this.fly, t = clamp01((now - f.t0) / f.ms);
+      const k = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+      const c = {};
+      for (const key of Object.keys(f.to)) c[key] = f.from[key] + (f.to[key] - f.from[key]) * k;
+      this.setCam(c);
+      if (t >= 1) this.fly = null;
+    }
     if (this.anim) {
       const a = this.anim, t = clamp01((now - a.t0) / a.ms), k = 1 - (1 - t) ** 3;
       const g = this.ground(this.w / 2, this.h / 2);
@@ -587,6 +626,18 @@ export class View3D {
       if (c.type === 'trace' || c.type === 'bus' || c.type === 'bridge') continue;
       const [x, y] = parseKey(k);
       if (visible(x, y)) this.addPart(c, engine.comps.get(k), x, y, now, windowMs);
+    }
+    const bt = this.moments && this.moments.burstT(now);
+    if (bt !== null && bt !== undefined && !this.reducedMotion) {
+      // solve burst: motes thrown up from each goal, falling back under gravity
+      for (const [gx, gz] of this.moments.burstGoals) {
+        for (const [dx, dy, dz, vx, vy, vz, mint] of MOTES) {
+          const y = dy + vy * bt - 4.9 * bt * bt;
+          if (y < 0.05) continue;
+          const sz = 0.13 * (1 - bt / 1.6) + 0.03;
+          this.box(gx + 0.5 + dx + vx * bt * 0.6, y, gz + 0.5 + dz + vz * bt * 0.6, sz, sz, sz, mint ? C.spring : C.traceOn, 1);
+        }
+      }
     }
     const solid = this.n;
     if (this.hover && this.tool !== 'hand' && this.tool !== 'erase' && this.tool !== 'trace' && this.tool !== 'bus' && this.tool !== 'label') {
@@ -694,6 +745,32 @@ export class View3D {
       ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.restore();
+    }
+    const m = this.moments;
+    if (m) {
+      const now = performance.now();
+      const bt = m.burstT(now);
+      if (bt !== null) {
+        // a ring of light spreading over the ground from each goal
+        for (const [gx, gz] of m.burstGoals) {
+          const r = 0.4 + bt * 1.8;
+          ctx.beginPath();
+          for (let i = 0; i <= 24; i++) {
+            const a = (i / 24) * Math.PI * 2;
+            const [sx, sy] = this.project(gx + 0.5 + Math.cos(a) * r, 0.02, gz + 0.5 + Math.sin(a) * r);
+            if (i) ctx.lineTo(sx, sy);
+            else ctx.moveTo(sx, sy);
+          }
+          ctx.strokeStyle = `rgba(255, 213, 107, ${0.7 * (1 - bt / 1.6)})`;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        }
+      }
+      const a = m.tagAlpha(now);
+      if (a > 0) {
+        const bob = this.reducedMotion ? 0 : Math.sin(now / 260) * 0.08;
+        for (const [gx, gz] of m.goals) drawGoalTag(ctx, ...this.project(gx + 0.5, 1.05 + bob, gz + 0.5), a, Math.min(1.3, Math.max(0.8, cs / 40)));
+      }
     }
     if (this.selected) quad(...this.selected, PALETTE.select, 2);
     if (this.hover) quad(...this.hover, this.tool === 'erase' ? PALETTE.erase : PALETTE.hover, 1.5);
