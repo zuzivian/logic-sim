@@ -634,3 +634,5 @@ body:not([data-view="3d"]) .hint.only3d, body[data-view="3d"] .hint.only2d { dis
 .rom-help p { font-size: 12px; color: var(--muted); margin: 4px 0; }
 .rom-help code { color: var(--amber); }
 @media (max-width: 520px) { .rom-cols { grid-template-columns: 1fr; } }
+.glyph.busbridge { color: #5fe0cf; } .glyph.xover { color: #ffb547; }
+.glyph.nib { color: #9db4ff; font-size: 11px; }

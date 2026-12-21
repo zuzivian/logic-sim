@@ -210,6 +210,29 @@ Contracts:
 
 The full single-cycle CPU running a customer's test program comes in part 2.
 
+### The CPU tier, part 2 (chapter 5): a whole LM-8
+
+![A single-cycle LM-8 CPU in the 3D view: program cartridge, decoder ROMs, ALU, RAM and registers, with the buses lit](docs/screenshot-cpu.png)
+
+Orbit Arcade sends a **program cartridge** (a ROM holding a boot test) and a
+clock. You build a single-cycle LM-8 that runs it: one instruction per clock,
+with OUT shown on the display. The check also runs two **hidden test
+programs** on your design (Fibonacci in RAM, and a memory/ALU workout). It
+compares your design to the reference interpreter cycle by cycle.
+
+New parts make this possible:
+
+- A **nibble splitter** turns an instruction byte into an opcode and an
+  argument.
+- The **bus crossings** pack adds a bus bridge (two buses cross) and a
+  crossover (a trace crosses a bus). Without them, a CPU can't be laid out on a
+  flat grid.
+
+The reference CPU in `test/fixtures/lm8-cpu.json` has 24 blocks and 557 cells.
+Its blocks were placed by hand and its wires laid by a one-off maze router.
+The tests run all three programs on it, and check that a CPU with its JZ gate
+removed fails.
+
 ### Level intros and the solve moment
 
 Opening a level shows a banner with its name and brief, and floating **GOAL**
@@ -504,6 +527,7 @@ src/core/chapter2.js chapter 2: memory and buses (10 levels)
 src/core/chapter3.js chapter 3: register, RAM and ROM blocks (4 levels)
 src/core/chapter4.js chapter 4: program counter, decoder, datapath
 src/core/isa.js      LM-8: assembler, disassembler, reference interpreter
+src/core/chapter5.js chapter 5: the whole CPU (cartridge + hidden test programs)
 src/core/daily.js    puzzle of the day: seeded tables, par, grading, streaks
 src/core/custom.js   player-made levels: spec, recording, grading
 src/ui/maker.js      the level maker dialog

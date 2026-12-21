@@ -29,6 +29,8 @@ export function encodeCell(c) {
   switch (c.type) {
     case 'trace': return 't';
     case 'bridge': return 'b';
+    case 'busbridge': return 'B';
+    case 'xover': return `X${c.dir & 3}`;
     case 'source': return 's';
     case 'lamp': return 'l';
     case 'switch': return c.on ? 'g1' : 'g0';
@@ -41,6 +43,7 @@ export function encodeCell(c) {
     case 'label': return `L${c.align === 'center' ? 'c' : ''}:${c.text ?? ''}`;
     case 'reg': return `e${c.dir & 3}`;
     case 'alu': return `A${c.dir & 3}`;
+    case 'nib': return `H${c.dir & 3}`;
     case 'mux': return `M${c.dir & 3}`;
     case 'const': return `K${clampInt(c.value ?? 0, 0, 255)}`;
     case 'ram': return `m${c.dir & 3}`;
@@ -61,6 +64,8 @@ export function decodeCell(code) {
   switch (head) {
     case 't': return { type: 'trace' };
     case 'b': return { type: 'bridge' };
+    case 'B': return { type: 'busbridge' };
+    case 'X': return { type: 'xover', dir: dir() };
     case 's': return { type: 'source' };
     case 'l': return { type: 'lamp' };
     case 'g': return { type: 'switch', on: rest === '1' };
@@ -73,6 +78,7 @@ export function decodeCell(code) {
     case 'c': return { type: 'clock', period: clampInt(rest || 8, PERIOD_MIN, PERIOD_MAX) };
     case 'e': return { type: 'reg', dir: dir() };
     case 'A': return { type: 'alu', dir: dir() };
+    case 'H': return { type: 'nib', dir: dir() };
     case 'M': return { type: 'mux', dir: dir() };
     case 'K': return { type: 'const', value: clampInt(rest || 0, 0, 255) };
     case 'm': return { type: 'ram', dir: dir() };

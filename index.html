@@ -88,6 +88,14 @@
         <span class="label">Bridge</span><kbd>B</kbd>
       </button>
       <hr>
+      <button data-tool="busbridge" title="Bus bridge: two buses cross without joining">
+        <span class="glyph busbridge">⧉</span>
+        <span class="label">Bus bridge</span>
+      </button>
+      <button data-tool="xover" title="Crossover: a trace crosses a bus (R turns it)">
+        <span class="glyph xover">✕</span>
+        <span class="label">Crossover</span>
+      </button>
       <button data-tool="source" title="Spring: always-on source (S)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l7.4 4.25v8.5L12 20.5l-7.4-4.25v-8.5z" class="mint"/><circle cx="12" cy="12" r="2.2" class="mint-fill"/></svg>
         <span class="label">Spring</span><kbd>S</kbd>
@@ -169,6 +177,10 @@
       <button data-tool="mux" title="Mux: the front shows the back bus, or the left bus while the right select bit is on">
         <span class="glyph mux">MUX</span>
         <span class="label">Mux</span>
+      </button>
+      <button data-tool="nib" title="Nibble splitter: a byte in at the back; low 4 bits out the front, high 4 bits out the left">
+        <span class="glyph nib">NIB</span>
+        <span class="label">Nibble</span>
       </button>
       <button data-tool="const" title="Constant: drives a number onto buses on every side. Set it with [ and ]">
         <span class="glyph const">K</span>

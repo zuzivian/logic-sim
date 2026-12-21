@@ -79,7 +79,12 @@ export const PERIOD_MAX = 64;
 // Inputs passed to step are 0/1 per side, or null for an unwired port.
 export const TYPES = {
   trace: { wire: true },
-  bridge: { wire: true, crossing: true },
+  bridge: { wire: true, crossing: true, kinds: () => ['bit', 'bit'] },
+  // Bus bridge: two buses cross without joining.
+  busbridge: { wire: true, crossing: true, bus: true, kinds: () => ['bus', 'bus'] },
+  // Crossover: a trace and a bus cross. Facing east/west (dir 0/2) the trace
+  // runs east-west and the bus north-south; turned (dir 1/3), the other way.
+  xover: { wire: true, crossing: true, directional: true, kinds: (c) => (c.dir & 1 ? ['bus', 'bit'] : ['bit', 'bus']) },
   source: { ports: () => ALL_OUT, output: () => 1 },
   switch: { ports: () => ALL_OUT, output: (c) => (c.on ? 1 : 0) },
   lamp: { ports: () => ALL_IN, reader: true },
@@ -200,6 +205,18 @@ export const TYPES = {
       return [b, a + b, a - b, a & b][(ins[side(c, 'right')] | 0) & 3] & BUS_MASK;
     },
   },
+  // Nibble splitter: a byte on the back bus comes out as its low four bits
+  // at the front and its high four bits on the left.
+  nib: {
+    ports: (c) => rel(c.dir, { front: 'bout', back: 'bin', left: 'bout' }),
+    directional: true,
+    step: (c, ins, st) => {
+      const v = ins[side(c, 'back')] | 0;
+      st.q = v & BUS_MASK;
+      return v & 15;
+    },
+    drive: (c, st, d) => (d === side(c, 'front') ? (st.q | 0) & 15 : ((st.q | 0) >> 4) & 15),
+  },
   // Constant: drives its value onto buses on every side.
   const: { ports: () => ALL_BUS_OUT, output: (c) => clampInt(c.value ?? 0, 0, BUS_MASK) },
   // Bus multiplexer: the front shows the back bus while the select bit on the
@@ -233,7 +250,11 @@ export function clampInt(v, lo, hi) {
 // number. A port or wire only ever joins others of its own kind.
 const BUS_ROLES = new Set(['bin', 'bout']);
 const roleKind = (role) => (BUS_ROLES.has(role) ? 'bus' : 'bit');
-const wireKind = (cell) => (TYPES[cell.type].bus ? 'bus' : 'bit');
+// The kind of signal a wire cell carries on side d (crossings can differ by axis).
+const wireKind = (cell, d = 0) => {
+  const T = TYPES[cell.type];
+  return T.kinds ? T.kinds(cell)[d & 1] : T.bus ? 'bus' : 'bit';
+};
 const isInput = (role) => role === 'in' || role === 'bin';
 const isOutput = (role) => role === 'out' || role === 'bout';
 export const BUS_BITS = 8;
@@ -247,7 +268,7 @@ const STATE_FIELDS = ['out', 'q', 'prevClk', 'phase', 'buf', 'mem'];
 // Node id for the side `d` of a wire cell. A bridge carries two independent
 // nets: east-west and north-south.
 function wireNode(k, cell, d) {
-  return cell.type === 'bridge' ? `${k}#${d & 1 ? 'v' : 'h'}` : k;
+  return TYPES[cell.type].crossing ? `${k}#${d & 1 ? 'v' : 'h'}` : k;
 }
 export const nodeCell = (id) => {
   const i = id.indexOf('#');
@@ -314,9 +335,9 @@ export class Engine {
           if (!n) continue;
           const role = TYPES[n.type].wire ? null : portAt(n, opp(d));
           if (TYPES[n.type].wire) {
-            if (wireKind(n) !== wireKind(c)) continue;
+            if (wireKind(n, opp(d)) !== wireKind(c, d)) continue;
             union(a, node(wireNode(nk, n, opp(d))));
-          } else if (role !== 'none' && roleKind(role) === wireKind(c)) {
+          } else if (role !== 'none' && roleKind(role) === wireKind(c, d)) {
             union(a, node(`${nk}:${opp(d)}`));
           } else continue;
           conns.set(id, conns.get(id) | (1 << d));
@@ -581,6 +602,14 @@ export class Engine {
     if (st) st.toggledAt = now;
     this.settle(now);
     return true;
+  }
+
+  // 'bus' or 'bit' for a wire node id ("x,y", or "x,y#h" / "x,y#v" on a crossing).
+  nodeKind(id) {
+    const k = nodeCell(id);
+    const c = this.grid.cells.get(k);
+    if (!c) return 'bit';
+    return wireKind(c, id.endsWith('#v') ? 1 : 0);
   }
 
   // Convenience for tests and UI.

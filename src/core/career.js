@@ -37,7 +37,8 @@ export const SHOP = [
   { id: 'die-l', name: 'Large die', desc: '48 × 36 cells for the big designs.', die: 2, cost: 2000, requires: 'die-m' },
   { id: 'registers', name: 'Register blocks', desc: 'A whole bus captured on one clock edge, in a single block.', parts: ['reg'], cost: 1500 },
   { id: 'rom', name: 'ROM blocks', desc: '16 words you program yourself: a lookup table in one block.', parts: ['rom'], cost: 1400 },
-  { id: 'alu', name: 'ALU, Constant and Mux', desc: 'An 8-bit ALU (pass, add, subtract, and), constant drivers and bus multiplexers: the CPU kit.', parts: ['alu', 'const', 'mux'], cost: 2600, requires: 'registers' },
+  { id: 'crossings', name: 'Bus crossings', desc: 'A bus bridge (two buses cross) and a crossover (a trace crosses a bus): room to route a whole CPU.', parts: ['busbridge', 'xover'], cost: 1800, requires: 'bus' },
+  { id: 'alu', name: 'ALU, Constant and Mux', desc: 'An 8-bit ALU (pass, add, subtract, and), constant drivers, bus multiplexers and a nibble splitter: the CPU kit.', parts: ['alu', 'const', 'mux', 'nib'], cost: 2600, requires: 'registers' },
   { id: 'ram', name: 'RAM blocks', desc: '16 words of read/write memory with the address decoder built in.', parts: ['ram'], cost: 2200, requires: 'registers' },
   { id: 'ip', name: 'IP library', desc: 'Save any design as a reusable IP block and stamp it into later chips.', ip: true, cost: 600 },
   { id: 'node-45', name: 'SL-45 process', desc: 'Half the fab cost per block, 25% more room per die, and the memory and timing customers.', node: 1, cost: 800 },
@@ -53,6 +54,7 @@ export const CUSTOMERS = {
   nimbus: { name: 'Nimbus Audio', tag: 'pedals and synths', color: '#c49bff' },
   kestrel: { name: 'Kestrel Instruments', tag: 'lab gear and meters', color: '#7fe0ff' },
   ferrous: { name: 'Ferrous Motors', tag: 'dashboards and controllers', color: '#f2c46d' },
+  orbit: { name: 'Orbit Arcade', tag: 'handheld game consoles', color: '#9be37a' },
 };
 
 // One contract per campaign level: who orders it, what it needs from the
@@ -91,6 +93,7 @@ const ORDERS = {
   pc4: ['ferrous', ['registers', 'alu'], 'Program counter'],
   decoder: ['kestrel', ['rom'], 'LM-8 instruction decoder'],
   datapath: ['quill', ['registers', 'alu'], 'Accumulator datapath'],
+  cpu8: ['orbit', ['registers', 'alu', 'rom', 'ram', 'bus', 'crossings', 'bridge', 'die-l'], 'LM-8 game console CPU'],
 };
 
 // NAND is universal: anything made of NOT, AND, OR and XOR can be rebuilt
@@ -102,7 +105,7 @@ export const NAND_BUILDS = ['not', 'and', 'or', 'xor'];
 const POWER = {
   not: 2, and: 1, or: 1, 'xor-build': 6, 'half-adder': 3, 'full-adder': 12, 'latch-build': 20, edge: 2, register: 6,
   'show-number': 52, echo: 9, 'toggle-ff': 4, presses: 7, shift: 12, slots: 14, hold: 16, reverse: 78,
-  lut: 41, 'bus-reg': 8, ram16: 49, fifo2: 18, pc4: 37, decoder: 51, datapath: 44,
+  lut: 41, 'bus-reg': 8, ram16: 49, fifo2: 18, pc4: 37, decoder: 51, datapath: 44, cpu8: 1228,
 };
 
 export const basePay = (n) => Math.round((100 * 1.15 ** (n - 1)) / 10) * 10;
