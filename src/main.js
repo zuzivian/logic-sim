@@ -20,7 +20,7 @@ import { Maker } from './ui/maker.js';
 import { adderN } from './core/examples.js';
 import { Tour } from './ui/tour.js';
 
-const PLACEABLE = new Set(['trace', 'bridge', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'nand', 'reg', 'ram', 'rom', 'alu', 'mux', 'const', 'delay', 'clock', 'latch', 'dff', 'bus', 'join', 'split', 'display', 'label']);
+const PLACEABLE = new Set(['trace', 'bridge', 'busbridge', 'xover', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'nand', 'reg', 'ram', 'rom', 'alu', 'mux', 'const', 'nib', 'delay', 'clock', 'latch', 'dff', 'bus', 'join', 'split', 'display', 'label']);
 const NAMES = {
   trace: 'Trace', bridge: 'Bridge', source: 'Spring', switch: 'Toggle', lamp: 'Lamp',
   not: 'NOT', and: 'AND', or: 'OR', xor: 'XOR', delay: 'Delay', clock: 'Clock', latch: 'SR latch', dff: 'D flip-flop', bus: 'Bus', join: 'Join', split: 'Split', display: 'Display', label: 'Label',

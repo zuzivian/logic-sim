@@ -49,6 +49,7 @@ export const GATE_STYLE = {
   rom: { label: 'ROM', accent: '#e0a0ff' },
   alu: { label: 'ALU', accent: '#ffd36b' },
   mux: { label: 'MUX', accent: '#9db4ff' },
+  nib: { label: 'NIB', accent: '#9db4ff' },
   delay: { label: 'DLY', accent: '#c9cfdf' },
   latch: { label: 'SR', accent: '#ffc46b' },
   join: { label: 'J', accent: '#5fe0cf' },
@@ -239,7 +240,7 @@ export class View {
       const [x, y] = parseKey(k);
       if (!visible(x, y)) continue;
       const bridge = id !== k;
-      const Ly = bridge && id.endsWith('#v') ? over : engine.grid.cells.get(k).type === 'bus' ? busL : base;
+      const Ly = engine.nodeKind(id) === 'bus' ? busL : bridge && id.endsWith('#v') ? over : base;
       const cx = x * cs + this.ox + half;
       const cy = y * cs + this.oy + half;
       if (bridge) {
@@ -751,7 +752,7 @@ export class View {
       // an IP block: its whole footprint, see-through
       for (const [dx, dy, c] of this.stamp) {
         const gx = sx + dx * cs, gy = sy + dy * cs;
-        if (c.type === 'trace' || c.type === 'bus' || c.type === 'bridge') {
+        if (TYPES[c.type].wire) {
           ctx.save();
           ctx.globalAlpha = 0.45;
           ctx.fillStyle = c.type === 'bus' ? PALETTE.busOn : PALETTE.traceOn;

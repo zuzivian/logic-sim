@@ -127,3 +127,24 @@ export function run(program, { ram = [], steps = 64 } = {}) {
   }
   return { a, pc, ram: mem, outs };
 }
+
+// What a single-cycle LM-8 shows on its output register after each clock:
+// the last value OUT showed (low 4 bits), starting from 0.
+export function outputTrace(program, cycles) {
+  const mem = new Array(16).fill(0);
+  let a = 0, pc = 0, last = 0;
+  const trace = [];
+  for (let s = 0; s < cycles; s++) {
+    const b = program[pc] | 0, op = b >> 4, arg = b & 15;
+    const c = CONTROL[op] | 0;
+    const operand = c & CTRL.MEM ? mem[arg] : arg;
+    let next = (pc + 1) & 15;
+    if (c & CTRL.STORE) mem[arg] = a;
+    if (c & CTRL.JUMP || (c & CTRL.JZ && (a & 15) === 0)) next = arg;
+    if (c & CTRL.OUT) last = a & 15;
+    if (c & CTRL.LOAD_A) a = aluOp(c >> 6, a, operand);
+    pc = next;
+    trace.push(last);
+  }
+  return trace;
+}

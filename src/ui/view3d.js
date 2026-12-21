@@ -8,7 +8,7 @@
 // to isometric angles, and picks cells by casting a ray onto the ground plane.
 // Labels, hover and selection outlines go on the 2D canvas laid over the top.
 // The simulation engine is untouched; this only reads it, like the 2D view.
-import { DIRS, nodeCell } from '../core/engine.js';
+import { DIRS, TYPES, nodeCell } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
 import { CELL, GATE_STYLE, PALETTE } from './view.js';
 import { MOTES, drawGoalTag } from './fx.js';
@@ -49,6 +49,7 @@ const ACCENT = Object.fromEntries(Object.entries(GATE_STYLE).map(([k, s]) => [k,
 // Icon atlas: 8×8 tiles of 64px. Gate names, then hex digits 0–F.
 const ICONS = ['NOT', 'AND', 'OR', 'XOR', 'DLY', 'SR', 'J', 'S', 'DFF', 'CLK', 'NAND', 'REG', 'RAM', 'ROM', 'ALU', 'MUX'];
 const ICON_OF = { not: 0, and: 1, or: 2, xor: 3, delay: 4, latch: 5, join: 6, split: 7, dff: 8, clock: 9, nand: 10, reg: 11, ram: 12, rom: 13, alu: 14, mux: 15 };
+ICON_OF.nib = 32; // past the hex digits
 const DIGIT0 = 16;
 const SEGMENTS = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f, 0x77, 0x7c, 0x39, 0x5e, 0x79, 0x71];
 
@@ -274,6 +275,8 @@ export class View3D {
       for (let s = 0; s < 7; s++) if (SEGMENTS[i] & (1 << s)) g.fillRect(...r[s]);
     };
     for (let i = 0; i < 16; i++) seg(((DIGIT0 + i) % 8) * T, Math.floor((DIGIT0 + i) / 8) * T, i);
+    g.font = '800 24px ui-sans-serif, system-ui, sans-serif';
+    g.fillText('NIB', 0 * T + T / 2, 4 * T + T / 2 + 1);
     return cv;
   }
 
@@ -497,7 +500,7 @@ export class View3D {
       const [x, y] = parseKey(k);
       if (!visible(x, y)) continue;
       const cell = engine.grid.cells.get(k);
-      const bus = cell.type === 'bus';
+      const bus = engine.nodeKind(id) === 'bus';
       const bridgeV = id !== k && id.endsWith('#v');
       const bridgeH = id !== k && !bridgeV;
       const cx = x + 0.5, cz = y + 0.5;
@@ -628,7 +631,7 @@ export class View3D {
     this.glows = [];
     this.addWires(now, windowMs, visible);
     for (const [k, c] of engine.grid.cells) {
-      if (c.type === 'trace' || c.type === 'bus' || c.type === 'bridge') continue;
+      if (TYPES[c.type].wire) continue;
       const [x, y] = parseKey(k);
       if (visible(x, y)) this.addPart(c, engine.comps.get(k), x, y, now, windowMs);
     }
@@ -648,7 +651,7 @@ export class View3D {
     if (this.hover && this.tool === 'ip' && this.stamp) {
       for (const [dx, dy, c] of this.stamp) {
         const x = this.hover[0] + dx, y = this.hover[1] + dy;
-        if (c.type === 'trace' || c.type === 'bus' || c.type === 'bridge') this.box(x + 0.5, 0.07, y + 0.5, 0.5, 0.12, 0.5, c.type === 'bus' ? C.busOn : C.traceOn, 0.6);
+        if (TYPES[c.type].wire) this.box(x + 0.5, 0.07, y + 0.5, 0.5, 0.12, 0.5, c.type === 'bus' ? C.busOn : C.traceOn, 0.6);
         else this.addPart(c, null, x, y, now, windowMs, true);
       }
     } else if (this.hover && this.tool !== 'hand' && this.tool !== 'erase' && this.tool !== 'trace' && this.tool !== 'bus' && this.tool !== 'label') {

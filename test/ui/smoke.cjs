@@ -497,6 +497,47 @@ async function touch(page, cdp, frames) {
     await ctx.close();
   }
 
+  // The whole CPU: the reference LM-8 (a test fixture) dropped onto the contract ships.
+  {
+    const ctx = await browser.newContext(VIEWPORTS[0].opts);
+    await ctx.addInitScript(() => {
+      localStorage.setItem('sparkloom.tour.v1', '1');
+      if (!localStorage.getItem('sparkloom.career.v1')) {
+        localStorage.setItem('sparkloom.career.v1', JSON.stringify({ company: 'Test Foundry', founder: 'Robin', money: 0, owned: ['registers', 'alu', 'rom', 'ram', 'bus', 'crossings', 'bridge', 'die-m', 'die-l', 'node-45', 'node-16'], done: {} }));
+      }
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(base);
+    await page.waitForTimeout(400);
+    await page.click('#contracts .card:has-text("LM-8 game console CPU")');
+    const cells = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/fixtures/lm8-cpu.json'), 'utf8'));
+    await page.evaluate(async (cells) => {
+      const { decodeCell } = await import('/src/core/serialize.js');
+      const { grid, app, view } = window.sparkloom;
+      const prog = grid.get(12, 4).data;
+      for (const [x, y, code] of cells) grid.set(x, y, decodeCell(code));
+      grid.get(12, 4).data = prog; // keep the customer's cartridge
+      app.markDirty();
+      view.skipFly?.();
+    }, cells);
+    const t0 = Date.now();
+    await page.click('#ch-check');
+    await page.waitForTimeout(300);
+    const career = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')));
+    check(!!career.done.cpu8, `cpu: the LM-8 runs the boot test and both hidden programs (checked in ${Date.now() - t0} ms)`);
+    // the cartridge opens in the program viewer as LM-8 assembly
+    await page.click('[data-tool="rom"]');
+    const [px, py] = await cellPos(page, 12, 4);
+    await page.mouse.click(px, py);
+    const listing = await page.textContent('#rom-view');
+    check(/LDI 3/.test(listing) && /HALT/.test(listing), 'cpu: the cartridge reads back as LM-8 in the program viewer');
+    await page.keyboard.press('Escape');
+    check(errors.length === 0, `cpu: no console errors ${errors.join(' ')}`);
+    await ctx.close();
+  }
+
   // Benchmark: a 200-gate board on a mid-range phone profile (Pixel 7, CPU slowed 4x)
   // holds at least 30fps while it runs, in both views. Views lower their resolution to get there.
   for (const mode of ['3d', '2d']) {
