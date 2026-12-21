@@ -67,6 +67,7 @@ export function result(details, problems = []) {
   return {
     pass,
     ticks: lat.length ? Math.max(...lat) : undefined, // ticks to settle, worst case
+    power: all.some((d) => d.power !== undefined) ? all.reduce((t, d) => t + (d.power || 0), 0) : undefined, // output flips over the test run
     summary: pass ? `Solved! All ${all.length} checks pass.` : `${passed} of ${all.length} checks pass.`,
     details: all,
   };

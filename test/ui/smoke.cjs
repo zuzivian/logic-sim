@@ -29,9 +29,17 @@ const VIEWPORTS = [
   { name: 'phone landscape 844×390', opts: { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } },
 ];
 
+// A returning player: intro seen, company founded.
+const SEED = () => {
+  localStorage.setItem('sparkloom.tour.v1', '1');
+  if (!localStorage.getItem('sparkloom.career.v1')) {
+    localStorage.setItem('sparkloom.career.v1', JSON.stringify({ company: 'Test Foundry', founder: 'Robin', money: 0, owned: [], done: {} }));
+  }
+};
+
 async function open(browser, base, opts) {
   const ctx = await browser.newContext({ ...opts, permissions: ['clipboard-read', 'clipboard-write'] });
-  await ctx.addInitScript(() => localStorage.setItem('sparkloom.tour.v1', '1'));
+  await ctx.addInitScript(SEED);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -71,7 +79,8 @@ async function touch(page, cdp, frames) {
     const m = await page.evaluate(() => {
       const rect = (s) => document.querySelector(s).getBoundingClientRect();
       return {
-        overflow: document.documentElement.scrollWidth > innerWidth,
+        // phones widen the layout viewport to fit overflowing content, so compare with the device width
+        overflow: document.documentElement.scrollWidth > innerWidth || innerWidth > screen.width,
         bar: rect('.bar').height,
         canvas: rect('#board').height,
         dock: rect('.tools'),
@@ -88,7 +97,7 @@ async function touch(page, cdp, frames) {
     check(dlg.left >= 0 && dlg.right <= m.vw && dlg.top >= 0 && dlg.bottom <= m.vh, `${vp.name}: Board dialog fits`);
     await page.keyboard.press('Escape');
     await page.click('#home-btn');
-    await page.click('.tile >> nth=14');
+    await page.click('#contracts .card >> nth=0');
     await page.waitForTimeout(200);
     const card = await page.evaluate(() => document.getElementById('challenge').getBoundingClientRect());
     check(card.height < m.canvas * 0.75, `${vp.name}: level card leaves the board visible`);
@@ -159,35 +168,81 @@ async function touch(page, cdp, frames) {
     await ctx.close();
   }
 
-  // Home: progress kept in localStorage drives the stars and the Continue button.
+  // HQ: the contract board, money and shop come from the saved career.
   for (const vp of [VIEWPORTS[0], VIEWPORTS[1]]) {
     const ctx = await browser.newContext(vp.opts);
     await ctx.addInitScript(() => {
       localStorage.setItem('sparkloom.tour.v1', '1');
-      localStorage.setItem('sparkloom.campaign.v1', JSON.stringify(['wire', 'not', 'and']));
-      localStorage.setItem('sparkloom.best.v1', JSON.stringify({ wire: { parts: 0, ticks: 1 }, not: { parts: 3, ticks: 3 }, and: { parts: 1, ticks: 2 } }));
+      if (!localStorage.getItem('sparkloom.career.v1')) {
+        localStorage.setItem('sparkloom.career.v1', JSON.stringify({
+          company: 'Test Foundry', founder: 'Robin', money: 350, earned: 350, owned: [],
+          done: { wire: { paid: 100, metrics: {} }, not: { paid: 110, metrics: {} }, and: { paid: 130, metrics: {} } },
+        }));
+      }
     });
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(base);
     await page.waitForTimeout(400);
-    const stars = await page.textContent('#stars');
-    check(stars === '6 / 75 ★', `home (${vp.name}): stars from saved progress (${stars})`);
+    check((await page.textContent('#money')) === '$350', `hq (${vp.name}): money from the saved career`);
     const cont = await page.textContent('#continue .c-title');
-    check(/Level 4/.test(cont), `home (${vp.name}): Continue resumes the next unsolved level (${cont})`);
+    check(/Either-sensor/.test(cont), `hq (${vp.name}): Continue offers the next open contract (${cont})`);
     const scroll = await page.evaluate(() => {
       const h = document.getElementById('home');
       return h.scrollWidth - h.clientWidth;
     });
-    check(scroll <= 0, `home (${vp.name}): no sideways scroll`);
+    check(scroll <= 0, `hq (${vp.name}): no sideways scroll`);
+    await page.click('[data-buy="gates"]');
+    check((await page.textContent('#money')) === '$50', `hq (${vp.name}): buying the gate library costs $300`);
     await page.click('#continue');
     await page.waitForTimeout(200);
-    const at = await page.evaluate(() => window.sparkloom.app.meta.challenge);
-    check(at === 'or' && (await page.isHidden('#home')), `home (${vp.name}): Continue opens level 4`);
+    const at = await page.evaluate(() => ({
+      id: window.sparkloom.app.meta.challenge,
+      andOk: !document.querySelector('[data-tool="and"]').classList.contains('locked'),
+      busLocked: document.querySelector('[data-tool="bus"]').classList.contains('locked'),
+      die: !!window.sparkloom.view.die,
+    }));
+    check(at.id === 'or' && at.andOk && at.busLocked && at.die && (await page.isHidden('#home')), `hq (${vp.name}): contract opens with owned parts, locks the rest, shows the die (${JSON.stringify(at)})`);
     await page.click('#home-btn');
-    check(await page.isVisible('#home'), `home (${vp.name}): the Map button returns to the map`);
-    check(errors.length === 0, `home (${vp.name}): no console errors`);
+    check(await page.isVisible('#home'), `hq (${vp.name}): the Map button returns to HQ`);
+    check(errors.length === 0, `hq (${vp.name}): no console errors ${errors.join(' ')}`);
+    await ctx.close();
+  }
+
+  // Shipping a contract pays the customer's fee, and a save code round-trips.
+  {
+    const { ctx, page, errors } = await open(browser, base, VIEWPORTS[0].opts);
+    await page.click('#home-btn');
+    await page.click('#contracts .card >> nth=0'); // Signal pass-through
+    await page.click('[data-tool="trace"]');
+    for (let x = 1; x <= 11; x++) {
+      const [px, py] = await cellPos(page, x, 0);
+      await page.mouse.click(px, py);
+    }
+    await page.click('[data-tool="bus"]').catch(() => {});
+    const locked = await page.evaluate(() => window.sparkloom.app.tool);
+    check(locked === 'trace', 'contract: a locked tool cannot be picked');
+    const [ox, oy] = await cellPos(page, 40, 0);
+    await page.mouse.click(ox, oy);
+    check(!(await page.evaluate(() => window.sparkloom.grid.get(40, 0))), 'contract: nothing can be placed off the die');
+    await page.click('#ch-check');
+    await page.waitForTimeout(200);
+    const after = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')));
+    check(after.money === 160 && after.done.wire, `contract: shipping pays base + bonuses ($${after.money})`);
+    check(await page.isVisible('#milestone'), 'contract: first customer gets a founder celebration');
+    let code = '';
+    page.removeAllListeners('dialog');
+    page.on('dialog', async (d) => {
+      if (d.type() === 'prompt') {
+        code = d.defaultValue();
+        await d.accept(code);
+      } else await d.accept();
+    });
+    await page.click('#home-btn');
+    await page.click('#save-code');
+    check(/^SLC1\./.test(code), 'save code: export makes a code');
+    check(errors.length === 0, `contract: no console errors ${errors.join(' ')}`);
     await ctx.close();
   }
 
@@ -200,7 +255,15 @@ async function touch(page, cdp, frames) {
     await page.goto(base);
     await page.waitForTimeout(400);
     const stepText = () => page.textContent('#tour .tour-step');
-    check(await page.isVisible('#home'), 'home: the campaign map is the landing page');
+    check(await page.isVisible('#founder'), 'founder: first visit asks you to found a company');
+    await page.fill('#fd-company', 'Brightfield Silicon');
+    await page.fill('#fd-name', 'Sam');
+    await page.click('#fd-options button[aria-label="Glasses: Round"]');
+    await page.click('#fd-go');
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')));
+    check(saved.company === 'Brightfield Silicon' && saved.founder === 'Sam' && saved.avatar.glasses === 1, 'founder: company, name and avatar are saved');
+    check((await page.textContent('#hq-company')) === 'Brightfield Silicon', 'founder: HQ shows the company');
+    check(await page.isVisible('#home'), 'home: HQ is the landing page');
     check(/Start playing/.test(await page.textContent('#continue')), 'home: first visit offers Start playing');
     await page.click('#continue');
     check(!(await page.isHidden('#tour')) && /1 of 6/.test(await stepText()), 'intro: starts from the map');

@@ -18,8 +18,8 @@ import { Grid } from './grid.js';
 import { parseKey } from './grid.js';
 import { TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, BUS_BITS, clampInt } from './engine.js';
 
-const GATE_CODE = { not: 'n', and: 'a', or: 'o', xor: 'x', latch: 'q', dff: 'f' };
-const CODE_GATE = { n: 'not', a: 'and', o: 'or', x: 'xor', q: 'latch', f: 'dff' };
+const GATE_CODE = { not: 'n', and: 'a', or: 'o', xor: 'x', nand: 'k', latch: 'q', dff: 'f' };
+const CODE_GATE = { n: 'not', a: 'and', o: 'or', x: 'xor', k: 'nand', q: 'latch', f: 'dff' };
 
 export function encodeCell(c) {
   switch (c.type) {

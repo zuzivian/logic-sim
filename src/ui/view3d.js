@@ -46,8 +46,8 @@ const C = {
 const ACCENT = Object.fromEntries(Object.entries(GATE_STYLE).map(([k, s]) => [k, hex(s.accent)]));
 
 // Icon atlas: 8×8 tiles of 64px. Gate names, then hex digits 0–F.
-const ICONS = ['NOT', 'AND', 'OR', 'XOR', 'DLY', 'SR', 'J', 'S', 'DFF', 'CLK'];
-const ICON_OF = { not: 0, and: 1, or: 2, xor: 3, delay: 4, latch: 5, join: 6, split: 7, dff: 8, clock: 9 };
+const ICONS = ['NOT', 'AND', 'OR', 'XOR', 'DLY', 'SR', 'J', 'S', 'DFF', 'CLK', 'NAND'];
+const ICON_OF = { not: 0, and: 1, or: 2, xor: 3, delay: 4, latch: 5, join: 6, split: 7, dff: 8, clock: 9, nand: 10 };
 const DIGIT0 = 16;
 const SEGMENTS = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f, 0x77, 0x7c, 0x39, 0x5e, 0x79, 0x71];
 
@@ -260,7 +260,7 @@ export class View3D {
     g.textBaseline = 'middle';
     ICONS.forEach((text, i) => {
       const x = (i % 8) * T, y = Math.floor(i / 8) * T;
-      g.font = `800 ${text.length > 2 ? 24 : 32}px ui-sans-serif, system-ui, sans-serif`;
+      g.font = `800 ${text.length > 3 ? 18 : text.length > 2 ? 24 : 32}px ui-sans-serif, system-ui, sans-serif`;
       g.fillText(text, x + T / 2, y + T / 2 + 1);
     });
     // 7-segment hex digits
@@ -681,6 +681,20 @@ export class View3D {
       ctx.lineWidth = width;
       ctx.stroke();
     };
+    if (this.die) {
+      const d = this.die;
+      const p = [[d.x0, d.y0], [d.x1 + 1, d.y0], [d.x1 + 1, d.y1 + 1], [d.x0, d.y1 + 1]].map(([a, b]) => this.project(a, 0.01, b));
+      ctx.save();
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(...p[0]);
+      for (let i = 1; i < 4; i++) ctx.lineTo(...p[i]);
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(111, 240, 192, 0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
     if (this.selected) quad(...this.selected, PALETTE.select, 2);
     if (this.hover) quad(...this.hover, this.tool === 'erase' ? PALETTE.erase : PALETTE.hover, 1.5);
   }

@@ -16,7 +16,7 @@ import { scripted } from './campaign.js';
 export const MAX_INPUTS = 6;
 export const MAX_OUTPUTS = 6;
 export const MAX_STEPS = 64;
-const FORBIDDABLE = ['not', 'and', 'or', 'xor', 'latch', 'dff', 'delay', 'clock', 'source', 'bridge', 'bus', 'join', 'split'];
+const FORBIDDABLE = ['not', 'and', 'or', 'xor', 'nand', 'latch', 'dff', 'delay', 'clock', 'source', 'bridge', 'bus', 'join', 'split'];
 export { FORBIDDABLE };
 
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');

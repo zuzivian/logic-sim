@@ -92,6 +92,8 @@ export const TYPES = {
   and: gate((v) => (v.length > 0 && v.every(Boolean) ? 1 : 0)),
   or: gate((v) => (v.some(Boolean) ? 1 : 0)),
   xor: gate((v) => v.reduce((a, b) => a ^ b, 0)),
+  // NAND: the one gate you can build everything else from. One wired input = NOT.
+  nand: gate((v) => (v.length > 0 && v.every(Boolean) ? 0 : 1)),
   // Delay: a shift register. Its output follows the back input after
   // `delay` ticks (1 tick = the same as any gate).
   delay: {
