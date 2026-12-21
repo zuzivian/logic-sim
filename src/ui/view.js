@@ -50,6 +50,9 @@ export const GATE_STYLE = {
   alu: { label: 'ALU', accent: '#ffd36b' },
   mux: { label: 'MUX', accent: '#9db4ff' },
   nib: { label: 'NIB', accent: '#9db4ff' },
+  chip: { label: 'IC', accent: '#6ff0c0' },
+  pin: { label: 'PIN', accent: '#c9cfdf' },
+  screen: { label: 'SCR', accent: '#ff9d5c' },
   delay: { label: 'DLY', accent: '#c9cfdf' },
   latch: { label: 'SR', accent: '#ffc46b' },
   join: { label: 'J', accent: '#5fe0cf' },
@@ -340,9 +343,24 @@ export class View {
       this.stampComponent(c, engine.comps.get(k), x, y, x * cs + this.ox, y * cs + this.oy, cs, now, windowMs);
     }
 
+    this.drawScreens(visible);
     this.drawSelection();
     this.drawHover(now, windowMs);
     this.drawMoments(now);
+  }
+
+  // Framebuffer screens: a 16 x 16 panel standing above each screen part.
+  drawScreens(visible) {
+    const { ctx, engine } = this;
+    const cs = this.cs;
+    for (const [k, c] of engine.grid.cells) {
+      if (c.type !== 'screen') continue;
+      const [x, y] = parseKey(k);
+      if (!visible(x, y) && !visible(x, y - 4)) continue;
+      const st = engine.comps.get(k);
+      const [cx, cy] = this.cellCenter(x, y);
+      drawPanel(ctx, cx, cy - cs * 0.6, cs * 4, st && st.fb);
+    }
   }
 
   // Goal tags when a level opens, and the solve burst (see fx.js).
@@ -775,6 +793,26 @@ export class View {
         this.drawComponent({ type: tool, on: false, ...this.ghost }, null, x, y, sx, sy, cs, now, windowMs, 0.45);
       }
     }
+  }
+}
+
+// A 16 x 16 framebuffer drawn as a little monitor whose bottom-centre is (cx, by).
+export function drawPanel(ctx, cx, by, size, fb) {
+  const x0 = cx - size / 2, y0 = by - size;
+  ctx.fillStyle = '#0b0d14';
+  ctx.strokeStyle = '#3d4560';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(x0 - 4, y0 - 4, size + 8, size + 8, 6);
+  ctx.fill();
+  ctx.stroke();
+  const p = size / 16;
+  for (let i = 0; i < 256; i++) {
+    const v = fb ? fb[i] | 0 : 0;
+    if (!v) continue;
+    const t = v / 15;
+    ctx.fillStyle = `rgb(${Math.round(60 + 195 * t)}, ${Math.round(40 + 150 * t)}, ${Math.round(30 + 40 * t)})`;
+    ctx.fillRect(x0 + (i & 15) * p, y0 + (i >> 4) * p, Math.ceil(p), Math.ceil(p));
   }
 }
 

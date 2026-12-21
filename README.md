@@ -233,6 +233,34 @@ Its blocks were placed by hand and its wires laid by a one-off maze router.
 The tests run all three programs on it, and check that a CPU with its JZ gate
 removed fails.
 
+### The GPU tier (chapter 6): lanes, chips and shaders
+
+![The fractal shader: a scan counter walks the 16 × 16 screen while an ALU and a ROM colour each pixel; the screen shows the triangle fractal](docs/screenshot-gpu.png)
+
+GPU customers (Prism Pixelworks) need the SL-7 process. The shop sells **Chip
+packaging**:
+
+- **Pins** mark a design's connections to the outside: back, left, right or
+  front, each a bit or a bus. Set a pin with `[` and `]`.
+- **Chips**: save a design with pins as an IP block, then pick **Chip** in the
+  IP library. The whole design becomes one block, simulated as a unit.
+- **Compiled chips**: a chip with no memory inside is compiled. Each input
+  combination is worked out once and then looked up, so large stamped designs
+  stay cheap. A benchmark checks 64 chips at well under 1 ms a tick.
+- **Screen**: a 16 × 16 framebuffer, shown as a little monitor in both views.
+
+Contracts:
+
+- **Four SIMD lanes, one instruction.** Package a lane (an ALU and an
+  accumulator) and drop it into four sockets that share the operation and
+  Load lines.
+- **Shaders.** A scan counter visits every pixel, one per clock, and you colour
+  it from x and y. There are two shaders: x AND y, and the triangle fractal (an
+  ALU, then a ROM).
+
+The reference boards in `src/core/gpuboards.js` were laid out by the same maze
+router as the CPU.
+
 ### Level intros and the solve moment
 
 Opening a level shows a banner with its name and brief, and floating **GOAL**
@@ -528,6 +556,8 @@ src/core/chapter3.js chapter 3: register, RAM and ROM blocks (4 levels)
 src/core/chapter4.js chapter 4: program counter, decoder, datapath
 src/core/isa.js      LM-8: assembler, disassembler, reference interpreter
 src/core/chapter5.js chapter 5: the whole CPU (cartridge + hidden test programs)
+src/core/chapter6.js chapter 6: SIMD lanes as chips, framebuffer shaders
+src/core/gpuboards.js generated reference boards for chapter 6
 src/core/daily.js    puzzle of the day: seeded tables, par, grading, streaks
 src/core/custom.js   player-made levels: spec, recording, grading
 src/ui/maker.js      the level maker dialog

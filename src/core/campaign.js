@@ -15,6 +15,7 @@ import { CHAPTER2 } from './chapter2.js';
 import { CHAPTER3 } from './chapter3.js';
 import { CHAPTER4 } from './chapter4.js';
 import { CHAPTER5 } from './chapter5.js';
+import { CHAPTER6 } from './chapter6.js';
 
 export { stripToIO, PART_NAME, scripted };
 
@@ -256,6 +257,7 @@ LEVELS.push(...CHAPTER2.map((l) => ({ ...l, chapter: 2 })));
 LEVELS.push(...CHAPTER3.map((l) => ({ ...l, chapter: 3 })));
 LEVELS.push(...CHAPTER4.map((l) => ({ ...l, chapter: 4 })));
 LEVELS.push(...CHAPTER5.map((l) => ({ ...l, chapter: 5 })));
+LEVELS.push(...CHAPTER6.map((l) => ({ ...l, chapter: 6 })));
 LEVELS.forEach((l, i) => (l.number = i + 1));
 // Par per level: what the reference solutions in the tests score (gates, and
 // ticks to settle where the level has a tick score). Tests keep them reachable.
@@ -268,6 +270,7 @@ const PAR = {
   lut: [5, 2], 'bus-reg': [5, 1], ram16: [9, 2], fifo2: [6, 1],
   pc4: [2, 1], decoder: [11, 3], datapath: [8, 1],
   cpu8: [24, 1],
+  lanes4: [14, 1], 'shade-and': [5], 'shade-sier': [6],
 };
 for (const l of LEVELS) {
   const [gates, ticks] = PAR[l.id];
@@ -288,6 +291,7 @@ export const CHAPTERS = [
   { n: 3, name: 'Memory blocks' },
   { n: 4, name: 'CPU parts' },
   { n: 5, name: 'The whole CPU' },
+  { n: 6, name: 'GPU: lanes and shaders' },
 ];
 export const levelById = (id) => {
   if (typeof id === 'string' && /^daily-\d{4}-\d{2}-\d{2}$/.test(id)) return dailyPuzzle(id.slice(6));

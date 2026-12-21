@@ -20,7 +20,7 @@ import { Maker } from './ui/maker.js';
 import { adderN } from './core/examples.js';
 import { Tour } from './ui/tour.js';
 
-const PLACEABLE = new Set(['trace', 'bridge', 'busbridge', 'xover', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'nand', 'reg', 'ram', 'rom', 'alu', 'mux', 'const', 'nib', 'delay', 'clock', 'latch', 'dff', 'bus', 'join', 'split', 'display', 'label']);
+const PLACEABLE = new Set(['trace', 'bridge', 'busbridge', 'xover', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'nand', 'reg', 'ram', 'rom', 'alu', 'mux', 'const', 'nib', 'pin', 'screen', 'chip', 'delay', 'clock', 'latch', 'dff', 'bus', 'join', 'split', 'display', 'label']);
 const NAMES = {
   trace: 'Trace', bridge: 'Bridge', source: 'Spring', switch: 'Toggle', lamp: 'Lamp',
   not: 'NOT', and: 'AND', or: 'OR', xor: 'XOR', delay: 'Delay', clock: 'Clock', latch: 'SR latch', dff: 'D flip-flop', bus: 'Bus', join: 'Join', split: 'Split', display: 'Display', label: 'Label',
@@ -32,6 +32,7 @@ const SETTING = {
   join: { prop: 'bit', label: 'Bit', min: 0, max: BUS_BITS - 1, def: 0, unit: '' },
   split: { prop: 'bit', label: 'Bit', min: 0, max: BUS_BITS - 1, def: 0, unit: '' },
   const: { prop: 'value', label: 'Value', min: 0, max: 255, def: 1, unit: '' },
+  pin: { prop: 'sideIndex', label: 'Side', min: 0, max: 7, def: 0, unit: '' },
 };
 const editable = (type) => !!(TYPES[type] && (TYPES[type].directional || SETTING[type]));
 
@@ -64,13 +65,14 @@ const app = {
     this.events.dispatchEvent(new CustomEvent(name, { detail }));
   },
   // Settings for the next part placed.
-  defaults: { dir: 0, delay: 2, period: 8, bit: 0 },
+  defaults: { dir: 0, delay: 2, period: 8, bit: 0 , sideIndex: 0 },
 
   makeCell(tool) {
     const c = { type: tool };
     if (tool === 'switch') c.on = false;
     if (TYPES[tool].directional) c.dir = this.defaults.dir;
     if (SETTING[tool]) c[SETTING[tool].prop] = this.defaults[SETTING[tool].prop];
+    if (tool === 'pin') pinFromIndex(c);
     return c;
   },
 
@@ -84,6 +86,19 @@ const app = {
       if (text.trim()) grid.set(x, y, { type: 'label', text: text.slice(0, 200) });
       else if (cell && cell.type === 'label') grid.remove(x, y);
       else return;
+    } else if (tool === 'chip') {
+      if (!first || !app.chipIP) return;
+      const k = activeContract();
+      if (k && app.die && (x < app.die.x0 || x > app.die.x1 || y < app.die.y0 || y > app.die.y1)) return toast('That is off the die.');
+      if (k && app.chipIP.cells.some(([, , c]) => !allowedParts().has(c.type) && c.type !== 'pin')) return toast('This chip uses a part you have not unlocked.');
+      if (cell && cell.type === 'chip') {
+        this.rotateAt(x, y);
+        this.markDirty();
+        return;
+      }
+      if (cell) return;
+      grid.set(x, y, { type: 'chip', dir: this.defaults.dir, ip: app.chipIP });
+      this.emit('place', 'chip');
     } else if (tool === 'ip') {
       if (!first || !app.ipCells) return;
       const k = activeContract();
@@ -308,7 +323,12 @@ const app = {
     if (!t || !SETTING[t.type]) return;
     const s = SETTING[t.type];
     if (t.cell) {
+      if (t.cell.type === 'pin' && t.cell.sideIndex === undefined) t.cell.sideIndex = PIN_SIDES.indexOf(t.cell.side) + (t.cell.bus ? 4 : 0);
       t.cell[s.prop] = clampInt((t.cell[s.prop] ?? s.def) + delta, s.min, s.max);
+      if (t.cell.type === 'pin') {
+        pinFromIndex(t.cell);
+        grid.version++; // its ports changed
+      }
       this.markDirty();
     } else {
       this.defaults[s.prop] = clampInt(this.defaults[s.prop] + delta, s.min, s.max);
@@ -518,6 +538,16 @@ function refreshLocks() {
   }
   view.die = k ? app.die : null;
 }
+// A pin's setting 0-7 picks its side and kind: back, left, right, front;
+// 0-3 carry a bit, 4-7 a bus.
+const PIN_SIDES = ['back', 'left', 'right', 'front'];
+function pinFromIndex(c) {
+  const i = (c.sideIndex | 0) & 7;
+  c.side = PIN_SIDES[i & 3];
+  c.bus = i >= 4;
+  return c;
+}
+
 // ROM programming with the built-in LM-8 assembler and a live program view.
 const romDialog = {
   el: document.getElementById('rom-dialog'),
@@ -784,6 +814,24 @@ const ipDialog = {
         Object.assign(document.createElement('span'), { className: 's-name', textContent: b.name }),
         Object.assign(document.createElement('span'), { className: 's-date', textContent: `${b.cells.length} cells` }),
       );
+      const decoded = () => b.cells.map(([dx, dy, code]) => [dx, dy, decodeCell(code)]).filter(([, , c]) => c);
+      if (b.cells.some(([, , code]) => /^If/.test(code))) {
+        const chipBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Chip' });
+        chipBtn.title = 'Place this design as one packaged chip (its pins become the chip\'s sides)';
+        chipBtn.addEventListener('click', () => {
+          if (!career.owned.includes('chips')) return toast('Packaging chips needs Chip packaging from the tech shop.');
+          const cells = decoded();
+          const STATEFUL = ['reg', 'ram', 'dff', 'latch', 'delay', 'clock', 'screen'];
+          const logic = cells.filter(([, , c]) => !TYPES[c.type].wire && !['pin', 'label', 'const'].includes(c.type)).length;
+          let h = 0;
+          for (const ch of JSON.stringify(b.cells)) h = (h * 31 + ch.charCodeAt(0)) | 0;
+          app.chipIP = { id: `ip-${(h >>> 0).toString(36)}`, name: b.name, depth: Math.min(32, 2 + logic), stateful: cells.some(([, , c]) => STATEFUL.includes(c.type)), cells };
+          this.el.close();
+          app.setTool('chip', true);
+          toast(`Placing ${b.name} as a chip: click a cell, R turns it.`);
+        });
+        li.append(chipBtn);
+      }
       const use = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Use', className: 'primary' });
       use.addEventListener('click', () => {
         try {
