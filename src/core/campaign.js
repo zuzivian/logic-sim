@@ -37,7 +37,7 @@ export const LEVELS = [
     learned: 'A trace is just a wire: everything it touches shares one signal, instantly.',
     name: 'Light it up',
     brief: 'Make the lamp Q follow the toggle A.',
-    hint: 'Pick Trace (T) and drag a line from A to Q. Traces join their neighbours, but never diagonally.',
+    hint: 'Pick Trace (T) and drag along the empty cells between A and Q. Traces join their neighbours, but never diagonally.',
     build: () => ioBoard({ A: A0 }, { Q: Q12 }, 'Level 1 · connect A to Q'),
     check: scripted({ io: { A: [A0, 'switch'], Q: [Q12, 'lamp'] }, steps: truthTable(['A'], ({ A }) => ({ Q: A })) }),
   },

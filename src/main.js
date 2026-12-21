@@ -14,6 +14,7 @@ import {
 } from './core/career.js';
 import { drawAvatar, AVATAR_OPTIONS } from './ui/avatar.js';
 import { assemble, disassemble } from './core/isa.js';
+import { partName } from './core/names.js';
 import { GUIDES, guideStep, guideTools } from './core/guide.js';
 import { createCoach } from './ui/coach.js';
 import { reveals, offered, shippedContracts, visibleShop, visibleTools, fresh, migrate } from './core/reveal.js';
@@ -25,10 +26,6 @@ import { adderN } from './core/examples.js';
 import { Tour } from './ui/tour.js';
 
 const PLACEABLE = new Set(['trace', 'bridge', 'busbridge', 'xover', 'source', 'switch', 'lamp', 'not', 'and', 'or', 'xor', 'nand', 'reg', 'ram', 'rom', 'alu', 'mux', 'const', 'nib', 'pin', 'screen', 'chip', 'delay', 'clock', 'latch', 'dff', 'bus', 'join', 'split', 'display', 'label']);
-const NAMES = {
-  trace: 'Trace', bridge: 'Bridge', source: 'Spring', switch: 'Toggle', lamp: 'Lamp',
-  not: 'NOT', and: 'AND', or: 'OR', xor: 'XOR', delay: 'Delay', clock: 'Clock', latch: 'SR latch', dff: 'D flip-flop', bus: 'Bus', join: 'Join', split: 'Split', display: 'Display', label: 'Label',
-};
 // The one numeric setting a part has, if any.
 const SETTING = {
   delay: { prop: 'delay', label: 'Delay', min: 1, max: DELAY_MAX, def: 2 },
@@ -83,6 +80,11 @@ const app = {
   applyTool(tool, x, y, first) {
     const cell = grid.get(x, y);
     const now = performance.now();
+    // The order's own toggles, lamps and labels stay put (the checker looks for them).
+    if (cell && app.fixed && app.fixed.has(`${x},${y}`) && activeContract() && !(tool === cell.type && cell.type === 'switch')) {
+      if (first && tool !== 'hand') toast('That part came with the order. Build around it.');
+      return;
+    }
     if (tool === 'label') {
       if (!first) return;
       const text = prompt(cell && cell.type === 'label' ? 'Edit label' : 'Label text', cell && cell.type === 'label' ? cell.text : '');
@@ -234,13 +236,39 @@ const app = {
   },
 
   // Fit the board below any overlay cards in the top-left corner.
+  // What "fit" frames: the board, and in a contract the whole die outline.
+  fitBounds() {
+    const b = grid.bounds();
+    const d = view.die;
+    if (!d) return b;
+    const u = { minX: d.x0, maxX: d.x1, minY: d.y0, maxY: d.y1 };
+    if (!b) return u;
+    return { minX: Math.min(b.minX, u.minX), maxX: Math.max(b.maxX, u.maxX), minY: Math.min(b.minY, u.minY), maxY: Math.max(b.maxY, u.maxY) };
+  },
   fit() {
     const stage = canvas.getBoundingClientRect();
-    let top = 0;
+    let top = 0, left = 0;
     for (const el of document.querySelectorAll('.overlays > :not([hidden])')) {
-      top = Math.max(top, el.getBoundingClientRect().bottom - stage.top + 8);
+      const r = el.getBoundingClientRect();
+      top = Math.max(top, r.bottom - stage.top + 8);
+      left = Math.max(left, r.right - stage.left + 8);
     }
-    view.fit(grid.bounds(), 2, top);
+    // and keep clear of the hint line and camera buttons along the bottom
+    let bottom = 0;
+    for (const el of document.querySelectorAll('.workspace .hint, .workspace .cam')) {
+      if (!el.offsetParent) continue;
+      bottom = Math.max(bottom, stage.bottom - el.getBoundingClientRect().top + 6);
+    }
+    bottom = Math.min(bottom, stage.height * 0.25);
+    // Leave room for the cards: below them, or beside them when that's roomier
+    // (a short, wide window). Compared on the board's own aspect.
+    const b = this.fitBounds();
+    const bw = b ? b.maxX - b.minX + 3 : 1, bh = b ? b.maxY - b.minY + 3 : 1;
+    const below = Math.min(stage.width / bw, (stage.height - top - bottom) / bh);
+    const beside = Math.min((stage.width - left) / bw, (stage.height - bottom) / bh);
+    const pad = view.die ? 0.5 : 2; // the die outline is margin enough
+    if (left > 0 && left < stage.width * 0.45 && beside > below) view.fit(b, pad, 0, bottom, left);
+    else view.fit(b, pad, top, bottom);
   },
 
   loadExample(id) {
@@ -357,7 +385,7 @@ const app = {
     box.hidden = !t;
     if (!t) return;
     const s = SETTING[t.type];
-    box.querySelector('.insp-name').textContent = t.cell ? NAMES[t.type] : `New ${NAMES[t.type]}`;
+    box.querySelector('.insp-name').textContent = t.cell ? partName(t.type) : `New ${partName(t.type)}`;
     document.getElementById('rotate').hidden = !TYPES[t.type].directional;
     document.getElementById('value-group').hidden = !s;
     if (s) {
@@ -532,12 +560,14 @@ const activeContract = () => (app.meta && app.meta.challenge ? contractById(app.
 function allowedParts() {
   return new Set([...ownedParts(career), ...(app.starterTypes || [])]);
 }
+const FIXED_TYPES = new Set(['switch', 'lamp', 'display', 'label']);
 function refreshLocks() {
   const k = activeContract();
   if (k) {
     // the customer's starter decides the die's position and the parts it came with
     const g = k.level.build();
     app.starterTypes = [...new Set([...g.cells.values()].map((c) => c.type))];
+    app.fixed = new Set([...g.cells].filter(([, c]) => FIXED_TYPES.has(c.type)).map(([key]) => key));
     app.die = dieRect(g.bounds(), dieSize(career), nodeLevel(career));
   }
   // Only tools you can use are shown: owned, introduced, or given by the customer.
@@ -771,6 +801,7 @@ function milestone(text) {
 // it wants lit, and in 3D a camera flight from those lamps out to the board.
 function playLevel(id) {
   document.getElementById('milestone').hidden = true; // last contract's news is old now
+  view.resetAngle?.(); // each contract starts from the standard angle
   app.loadChallenge(id);
   app.fit();
   const ch = levelById(id);
@@ -1516,6 +1547,7 @@ window.addEventListener('keydown', (e) => {
   } else if (k === '.') {
     app.step();
   } else if (k === 'f') {
+    view.resetAngle?.(); // a clean, standard view
     app.fit();
   } else if (k === 'r') {
     app.rotate();
@@ -1526,7 +1558,9 @@ window.addEventListener('keydown', (e) => {
   } else if (k === 'escape') {
     app.select(null);
   } else if (k === 'delete' || k === 'backspace') {
-    if (app.selected) {
+    if (app.selected && activeContract() && app.fixed?.has(app.selected.join(','))) {
+      toast('That part came with the order. Build around it.');
+    } else if (app.selected) {
       grid.remove(...app.selected);
       app.select(null);
       engine.settle(performance.now());

@@ -167,14 +167,15 @@ export class Input {
     if (this.mode === 'gesture') {
       if (this.pointers.size === 0) {
         this.mode = null;
-        if (this.twisted && this.view.snapIso) this.view.snapIso();
+        if (this.twisted && this.view.snapIso) this.view.snapIso(0, false);
         this.twisted = false;
       }
       return;
     }
     if (this.mode === 'orbit') {
       this.mode = null;
-      if (!this.free) this.view.snapIso(); // snap to the nearest isometric angle
+      if (!this.free) this.view.snapIso(); // snap to the nearest isometric angle (then contain)
+      else this.view.contain?.();
       return;
     }
     if (wasPan && !this.moved && !cancelled && e.button === 0) {

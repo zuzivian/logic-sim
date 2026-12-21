@@ -122,19 +122,20 @@ export class View {
   }
 
   // Fit the board on screen, leaving `top` pixels free for overlay cards.
-  fit(bounds, pad = 2, top = 0) {
-    const h = Math.max(120, this.h - top);
+  fit(bounds, pad = 2, top = 0, bottom = 0, left = 0) {
+    const h = Math.max(120, this.h - top - bottom);
+    const w = Math.max(120, this.w - left);
     if (!bounds) {
       this.zoom = 1;
-      this.ox = this.w / 2;
+      this.ox = left + w / 2;
       this.oy = top + h / 2;
       return;
     }
     const cols = bounds.maxX - bounds.minX + 1 + pad * 2;
     const rows = bounds.maxY - bounds.minY + 1 + pad * 2;
-    this.zoom = Math.min(2.2, Math.max(0.15, Math.min(this.w / (cols * CELL), h / (rows * CELL))));
+    this.zoom = Math.min(2.2, Math.max(0.15, Math.min(w / (cols * CELL), h / (rows * CELL))));
     const cs = this.cs;
-    this.ox = this.w / 2 - ((bounds.minX + bounds.maxX + 1) / 2) * cs;
+    this.ox = left + w / 2 - ((bounds.minX + bounds.maxX + 1) / 2) * cs;
     this.oy = top + h / 2 - ((bounds.minY + bounds.maxY + 1) / 2) * cs;
   }
 
