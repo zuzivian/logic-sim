@@ -97,6 +97,20 @@ per clock period).
   server. On load the board is read, autosaved and the hash dropped, so later
   edits survive a reload. Unknown or malformed cells are skipped, not fatal.
 
+## Campaign map (the home screen)
+
+Sparkloom opens on the campaign map. It shows each chapter's levels as tiles,
+with up to three stars per level. One star is for solving it, two for solving
+it at or under par gates, and three for par gates and par ticks to settle. Par
+is what the reference solutions in the tests score (`PAR` in
+`src/core/campaign.js`), and the tests keep it reachable. A big **Continue**
+button opens the next unsolved level and keeps your work if that level is
+already on the board. On a first visit it reads **Start playing** and runs the
+one-minute intro, which ends in level 1 (skipping the intro goes there too).
+The sandbox, puzzle of the day, gallery and level maker sit under **More**.
+The **Map** button (or `M`) brings the map back. Progress lives in this
+browser's localStorage. A share link opens straight to its board.
+
 ## Undo, tour and challenges
 
 - **Undo / redo**: Ctrl/⌘+Z, and Shift+Ctrl/⌘+Z or Ctrl+Y to redo. There are

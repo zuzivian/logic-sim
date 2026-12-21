@@ -57,7 +57,8 @@ export class Tour {
     this.lit = null;
     this.timer = null;
     el.querySelector('.tour-next').addEventListener('click', () => (this.i === STEPS.length ? this.level1() : this.next()));
-    el.querySelector('.tour-skip').addEventListener('click', () => this.finish());
+    // Skipping an intro started from the map still lands you in level 1.
+    el.querySelector('.tour-skip').addEventListener('click', () => (this.fromHome ? this.level1() : this.finish()));
     el.querySelector('.tour-extra').addEventListener('click', () => this.finish());
   }
 
@@ -69,7 +70,8 @@ export class Tour {
     }
   }
 
-  start() {
+  start({ fromHome = false } = {}) {
+    this.fromHome = fromHome;
     this.i = -1;
     this.next();
   }

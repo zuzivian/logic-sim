@@ -251,6 +251,28 @@ function countCheck(at) {
 LEVELS.forEach((l) => (l.chapter = 1));
 LEVELS.push(...CHAPTER2.map((l) => ({ ...l, chapter: 2 })));
 LEVELS.forEach((l, i) => (l.number = i + 1));
+// Par per level: what the reference solutions in the tests score (gates, and
+// ticks to settle where the level has a tick score). Tests keep them reachable.
+const PAR = {
+  wire: [0, 1], not: [1, 1], and: [1, 1], or: [1, 1], 'xor-build': [4, 3], 'not-without-not': [2, 1],
+  'half-adder': [2, 1], 'full-adder': [4, 1], 'adder-2': [8, 2], blinker: [3], 'latch-build': [4, 4],
+  edge: [1, 1], register: [4, 1], 'show-number': [8, 1], 'counter-display': [9],
+  echo: [3, 3], pulse: [2], 'toggle-ff': [1, 1], presses: [2, 2], shift: [4, 1], slots: [5, 2],
+  hold: [8, 2], reverse: [12, 3], traffic: [6], updown: [12],
+};
+for (const l of LEVELS) {
+  const [gates, ticks] = PAR[l.id];
+  l.par = ticks ? { gates, ticks } : { gates };
+}
+
+// Stars for a best score: 1 for solving, 2 for at or under par gates, 3 for
+// par gates and par ticks too (levels with no tick score give 3 at par gates).
+export function starsFor(level, best) {
+  if (!best) return 0;
+  if (best.parts > level.par.gates) return 1;
+  if (level.par.ticks && !(best.ticks <= level.par.ticks)) return 2;
+  return 3;
+}
 export const CHAPTERS = [
   { n: 1, name: 'Logic' },
   { n: 2, name: 'Memory & buses' },
