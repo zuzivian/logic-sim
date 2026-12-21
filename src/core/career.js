@@ -157,6 +157,8 @@ export function newCareer() {
     money: 0,
     earned: 0,
     owned: [], // shop item ids
+    seen: [], // features and tools that have had their "new!" moment (reveal.js)
+    guided: true, // the first contracts come with a guide
     ip: [], // saved IP blocks
     done: {}, // contract id -> { paid, metrics: {area, latency, power} }
   };
@@ -254,6 +256,10 @@ export function sanitize(raw) {
     if (Number.isInteger(a[k]) && a[k] >= 0 && a[k] < max) c.avatar[k] = a[k];
   }
   c.money = Number.isFinite(raw.money) ? Math.max(0, Math.round(raw.money)) : 0;
+  // saves from before the reveal pass have no `seen`; reveal.migrate fills it
+  if (Array.isArray(raw.seen)) c.seen = raw.seen.filter((k) => typeof k === 'string').slice(0, 300);
+  else delete c.seen;
+  c.guided = raw.guided === undefined ? !Array.isArray(raw.seen) && !raw.done ? true : false : !!raw.guided;
   c.earned = Number.isFinite(raw.earned) ? Math.max(0, Math.round(raw.earned)) : c.money;
   c.owned = Array.isArray(raw.owned) ? raw.owned.filter((id) => SHOP.some((s) => s.id === id)) : [];
   if (Array.isArray(raw.ip)) {

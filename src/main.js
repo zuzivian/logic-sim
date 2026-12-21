@@ -14,6 +14,8 @@ import {
 } from './core/career.js';
 import { drawAvatar, AVATAR_OPTIONS } from './ui/avatar.js';
 import { assemble, disassemble } from './core/isa.js';
+import { reveals, offered, shippedContracts, visibleShop, visibleTools, fresh, migrate } from './core/reveal.js';
+import { animateDemos } from './ui/demo.js';
 import { localDate, streak, logicCount } from './core/daily.js';
 import { customLevel } from './core/custom.js';
 import { Maker } from './ui/maker.js';
@@ -378,7 +380,7 @@ const app = {
     this.tool = tool;
     view.tool = tool;
     view.ghost = { dir: this.defaults.dir, delay: this.defaults.delay, period: this.defaults.period, bit: this.defaults.bit };
-    for (const b of document.querySelectorAll('[data-tool]')) {
+    for (const b of document.querySelectorAll('button[data-tool]')) {
       b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
     }
     canvas.dataset.tool = tool;
@@ -441,7 +443,7 @@ document.getElementById('cam-right').addEventListener('click', () => view.snapIs
 document.getElementById('cam-top').addEventListener('click', () => view.topDown?.());
 
 // Toolbar wiring.
-for (const b of document.querySelectorAll('[data-tool]')) {
+for (const b of document.querySelectorAll('button[data-tool]')) {
   b.addEventListener('click', () => app.setTool(b.dataset.tool));
 }
 document.getElementById('play').addEventListener('click', () => app.setPlaying(!app.playing));
@@ -506,6 +508,13 @@ const career = (() => {
     return newCareer();
   }
 })();
+if (migrate(career)) {
+  try {
+    localStorage.setItem(CAREER_KEY, JSON.stringify(career));
+  } catch {
+    /* fine */
+  }
+}
 function saveCareer() {
   try {
     localStorage.setItem(CAREER_KEY, JSON.stringify(career));
@@ -529,14 +538,111 @@ function refreshLocks() {
     app.starterTypes = [...new Set([...g.cells.values()].map((c) => c.type))];
     app.die = dieRect(g.bounds(), dieSize(career), nodeLevel(career));
   }
-  const ok = allowedParts();
-  for (const b of document.querySelectorAll('[data-tool]')) {
-    const t = b.dataset.tool;
-    const locked = (!!k && PLACEABLE.has(t) && !ok.has(t)) || (t === 'ip' && !hasIP(career));
-    b.classList.toggle('locked', locked);
-    if (locked) b.dataset.lockedTitle = 'Locked. Buy it in the tech shop on the home screen.';
-  }
+  // Only tools you can use are shown: owned, introduced, or given by the customer.
+  const vis = visibleTools(career, k ? app.starterTypes : []);
+  for (const b of document.querySelectorAll('button[data-tool]')) b.hidden = !vis.has(b.dataset.tool);
+  // separators only between visible groups
+  const kids = [...document.querySelectorAll('.tools > *')];
+  kids.forEach((e, i) => {
+    if (e.tagName !== 'HR') return;
+    const before = kids.slice(0, i).reverse();
+    const after = kids.slice(i + 1);
+    const prev = before.find((x) => x.tagName === 'HR' || !x.hidden);
+    const next = after.find((x) => x.tagName === 'HR' || !x.hidden);
+    e.hidden = !prev || prev.tagName === 'HR' || !next || next.tagName === 'HR';
+  });
+  if (app.tool && app.tool !== 'chip' && !vis.has(app.tool) && document.querySelector(`button[data-tool="${app.tool}"]`)) app.setTool(vis.has('hand') ? 'hand' : 'trace');
   view.die = k ? app.die : null;
+  applyReveals();
+}
+
+// Progressive disclosure: show each feature only once it's been earned, and
+// give it one short "new!" moment the first time it appears.
+function applyReveals() {
+  const rv = reveals(career);
+  for (const el of document.querySelectorAll('[data-reveal]')) el.hidden = !rv.has(el.dataset.reveal);
+  const more = document.getElementById('more-nav');
+  if (more) more.hidden = ![...more.querySelectorAll('.more-grid > *')].some((e) => !e.hidden);
+  announce();
+}
+function announce() {
+  const news = fresh(career);
+  let changed = false;
+  for (const key of news) {
+    const [kind, name] = key.split(':');
+    const el = kind === 't' ? document.querySelector(`button[data-tool="${name}"]`) : document.querySelector(`[data-reveal="${name}"]`);
+    if (!el || el.hidden || !el.offsetParent) continue; // not on screen yet: announce it later
+    el.classList.add('is-new');
+    setTimeout(() => el.classList.remove('is-new'), 4200);
+    career.seen.push(key);
+    changed = true;
+  }
+  if (changed) saveCareer();
+}
+
+// The coin counters tick up to the balance.
+let shownMoney = career.money;
+function setMoney(animate = true) {
+  const target = career.money;
+  const els = [document.querySelector('#money b'), document.querySelector('#hud-money b')].filter(Boolean);
+  const from = shownMoney;
+  shownMoney = target;
+  const fmt = (n) => Math.round(n).toLocaleString('en-US');
+  for (const e of els) e.parentElement.setAttribute('aria-label', `Money: ${money(target)}`);
+  if (!animate || from === target || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    for (const e of els) e.textContent = fmt(target);
+    return;
+  }
+  const t0 = performance.now(), ms = 700;
+  const step = (now) => {
+    const t = Math.min(1, (now - t0) / ms), k = 1 - (1 - t) ** 3;
+    for (const e of els) e.textContent = fmt(from + (target - from) * k);
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+// A spray of coins from an element to the coin counter in the top strip.
+function coinBurst(fromEl) {
+  const to = document.getElementById('hud-money');
+  if (!fromEl || !to || to.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const a = fromEl.getBoundingClientRect(), b = to.getBoundingClientRect();
+  for (let i = 0; i < 10; i++) {
+    const c = Object.assign(document.createElement('span'), { className: 'coin-fly' });
+    c.setAttribute('aria-hidden', 'true');
+    const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2;
+    c.style.left = `${x0}px`;
+    c.style.top = `${y0}px`;
+    document.body.append(c);
+    const dx = b.left + b.width / 2 - x0, dy = b.top + b.height / 2 - y0;
+    const mx = (Math.random() - 0.5) * 120, my = -60 - Math.random() * 60;
+    c.animate(
+      [{ transform: 'translate(0,0) scale(0.6)', opacity: 0 }, { transform: `translate(${mx}px, ${my}px) scale(1)`, opacity: 1, offset: 0.35 }, { transform: `translate(${dx}px, ${dy}px) scale(0.5)`, opacity: 0.9 }],
+      { duration: 700 + i * 45, easing: 'cubic-bezier(.3,.6,.4,1)' },
+    ).onfinish = () => c.remove();
+  }
+}
+// Small icon chips for a contract's pay and bonus targets.
+const METRIC = {
+  area: { icon: '▣', name: 'gates' },
+  latency: { icon: '⏱', name: 'ticks' },
+  power: { icon: '⚡', name: 'output flips' },
+};
+function termsChips(k, d) {
+  const out = [];
+  const coin = Object.assign(document.createElement('span'), { className: 'chip pay' });
+  coin.innerHTML = '<span class="coin-dot" aria-hidden="true"></span>';
+  coin.append(d ? money(d.paid).slice(1) : k.base.toLocaleString('en-US'));
+  coin.setAttribute('aria-label', d ? `Paid ${money(d.paid)}` : `Pays ${money(k.base)}`);
+  out.push(coin);
+  for (const [m, v] of Object.entries(k.targets)) {
+    const got = d && d.metrics[m];
+    const c = Object.assign(document.createElement('span'), { className: got ? 'chip got' : 'chip' });
+    c.textContent = `${got ? '★' : '☆'}${METRIC[m].icon}${v}`;
+    c.setAttribute('aria-label', `${got ? 'Earned' : 'Bonus'}: at most ${v} ${METRIC[m].name} for ${money(k.bonus)}`);
+    c.title = `Bonus ${money(k.bonus)}: ≤ ${v} ${METRIC[m].name}`;
+    out.push(c);
+  }
+  return out;
 }
 // A pin's setting 0-7 picks its side and kind: back, left, right, front;
 // 0-3 carry a bit, 4-7 a bus.
@@ -687,13 +793,22 @@ const home = {
   show() {
     this.render();
     this.el.hidden = false;
+    this.el.classList.remove('enter');
+    void this.el.offsetWidth;
+    this.el.classList.add('enter'); // slide in
     document.body.classList.add('at-home');
     if (!career.company) founderDialog.open(true);
+    applyReveals();
   },
   hide() {
     this.el.hidden = true;
     document.body.classList.remove('at-home');
+    const ws = document.querySelector('.workspace');
+    ws.classList.remove('enter');
+    void ws.offsetWidth;
+    ws.classList.add('enter');
     view.resize();
+    applyReveals();
   },
   // Open a contract, keeping work in progress if the board already holds it.
   play(id) {
@@ -712,90 +827,102 @@ const home = {
     const today = localDate();
     const solvedDaily = dailySolved();
     const n = streak(solvedDaily, today);
-    document.getElementById('daily-sub').textContent =
-      (solvedDaily[today] !== undefined ? `★ solved with ${solvedDaily[today]} parts` : 'A new one every day') + (n ? ` · ${n}-day streak` : '');
-    document.getElementById('money').textContent = money(career.money);
+    document.getElementById('daily-sub').textContent = solvedDaily[today] !== undefined ? `★ ${solvedDaily[today]} parts${n ? ` · ${n} days` : ''}` : 'New today';
+    setMoney(false);
     drawAvatar(document.getElementById('hq-avatar'), career.avatar, 72);
     document.getElementById('hq-company').textContent = career.company || 'Your company';
-    document.getElementById('hq-founder').textContent = career.founder ? `Founded by ${career.founder}` : '';
-    const doneN = Object.keys(career.done).length;
-    document.getElementById('hq-stats').textContent = `${NODES[nodeLevel(career)].name} process · ${doneN} of ${CONTRACTS.length} contracts shipped · ${money(career.earned)} earned · ${career.owned.length} of ${SHOP.length} upgrades`;
-    document.getElementById('contracts-count').textContent = `${doneN} / ${CONTRACTS.length}`;
+    document.getElementById('hq-founder').textContent = career.founder || '';
+    const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text !== undefined ? { textContent: text } : {});
+    const demo = (k, cls) => {
+      const cv = el('canvas', cls);
+      cv.dataset.demo = k.id;
+      cv.setAttribute('aria-hidden', 'true');
+      return cv;
+    };
 
-    const next = CONTRACTS.find((k) => !career.done[k.id] && isOpen(career, k));
-    const blocked = CONTRACTS.find((k) => !career.done[k.id] && !isOpen(career, k));
+    // The one big button: the next contract (or the shop, when that's what's next).
+    const open = offered(career);
+    const next = open[0];
+    const blocked = !next && CONTRACTS.find((k) => !career.done[k.id] && !isOpen(career, k));
     const cont = document.getElementById('continue');
-    const first = !tour.seen() && !doneN;
-    cont.querySelector('.c-kicker').textContent = first ? 'New here? A one-minute intro, then your first order' : next ? 'Next contract' : blocked ? 'Visit the tech shop' : 'Every contract shipped';
-    cont.querySelector('.c-title').textContent = first
-      ? 'Start playing'
-      : next
-        ? `${CUSTOMERS[next.customer].name} · ${next.order}`
-        : blocked
-          ? `${blocked.order} needs ${missing(career, blocked).map(shopName).join(' and ')}`
-          : 'Try the puzzle of the day';
+    const cdemo = cont.querySelector('.c-demo');
+    cdemo.dataset.demo = next ? next.id : '';
+    cdemo.hidden = !next;
+    cont.querySelector('.c-kicker').textContent = next ? CUSTOMERS[next.customer].name : blocked ? 'Shop' : 'Done!';
+    cont.querySelector('.c-title').textContent = next ? next.order : blocked ? `Get ${shopName(missing(career, blocked)[0])}` : 'All shipped';
+    const pay = cont.querySelector('.c-pay');
+    pay.replaceChildren(...(next ? termsChips(next, null) : []));
+    cont.setAttribute('aria-label', next ? `Next contract: ${CUSTOMERS[next.customer].name}, ${next.order}. Pays ${money(next.base)}.` : cont.textContent);
     cont.onclick = () => {
-      if (first) {
-        this.hide();
-        tour.start({ fromHome: true });
-      } else if (next) this.play(next.id);
-      else if (blocked) document.getElementById('shop-title').scrollIntoView({ behavior: 'smooth' });
+      if (next) this.play(next.id);
+      else if (blocked) document.getElementById('shop-sec').scrollIntoView({ behavior: 'smooth' });
       else document.getElementById('daily-btn').click();
     };
 
-    const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text !== undefined ? { textContent: text } : {});
+    // Other contracts you can take now. Locked ones aren't shown.
     const box = document.getElementById('contracts');
     box.replaceChildren();
-    const rank = (k) => (career.done[k.id] ? 1 : isOpen(career, k) ? 0 : 2);
-    for (const k of [...CONTRACTS].sort((a, b) => rank(a) - rank(b) || a.number - b.number)) {
+    for (const k of open.slice(1)) {
       const cust = CUSTOMERS[k.customer];
-      const d = career.done[k.id];
-      const open = isOpen(career, k);
-      const card = el('button', 'card');
+      const card = el('button', 'card k-card');
       card.type = 'button';
-      if (d) card.classList.add('done');
-      if (!open) card.classList.add('locked');
-      if (k === next) card.classList.add('next');
       const top = el('div', 'k-top');
       const logo = el('span', 'logo', cust.name[0]);
       logo.style.background = cust.color;
-      top.append(logo, el('span', '', `${cust.name} · ${cust.tag}`));
+      top.append(logo, el('span', 'k-title', k.order));
       const foot = el('div', 'k-foot');
-      const bonuses = Object.keys(k.targets);
-      foot.append(el('span', 'chip pay', d ? `paid ${money(d.paid)}` : `${money(k.base)} + ${money(k.bonus)} × ${bonuses.length}`));
-      const label = { area: (v) => `≤${v} gate${v === 1 ? '' : 's'}`, latency: (v) => `≤${v} tick${v === 1 ? '' : 's'}`, power: (v) => `≤${v} flips` };
-      for (const m of bonuses) foot.append(el('span', d && d.metrics[m] ? 'chip got' : 'chip', `${d && d.metrics[m] ? '★' : '☆'} ${m} ${label[m](k.targets[m])}`));
-      if (!open) foot.append(el('span', 'chip lock', `needs ${missing(career, k).map(shopName).join(', ')}`));
-      card.append(top, el('span', 'k-title', k.order), el('span', 'k-brief', k.level.brief), foot);
-      card.setAttribute('aria-label', `${cust.name}: ${k.order}. ${d ? 'Shipped.' : open ? `Pays ${money(k.base)}.` : 'Locked.'}`);
+      foot.append(...termsChips(k, null));
+      card.append(top, demo(k, 'k-demo'), foot);
+      card.title = k.level.brief;
+      card.setAttribute('aria-label', `${cust.name}: ${k.order}. Pays ${money(k.base)}.`);
       card.addEventListener('click', () => this.play(k.id));
       box.append(card);
     }
+    document.getElementById('more-contracts').hidden = open.length < 2;
 
+    // Shipped contracts: tiny tiles with their stars; tap one to improve it.
+    const done = shippedContracts(career);
+    const sbox = document.getElementById('shipped');
+    sbox.replaceChildren();
+    for (const k of done) {
+      const d = career.done[k.id];
+      const t = el('button', 'ship-tile');
+      t.type = 'button';
+      const stars = Object.keys(k.targets).map((m) => (d.metrics[m] ? '★' : '☆')).join('');
+      t.append(el('span', 'st', stars), el('span', 'sn', k.order));
+      t.setAttribute('aria-label', `${k.order}: shipped, ${stars.split('★').length - 1} of ${Object.keys(k.targets).length} bonus stars. Open to improve.`);
+      t.addEventListener('click', () => this.play(k.id));
+      sbox.append(t);
+    }
+    document.getElementById('shipped-sec').hidden = !done.length;
+
+    // Shop: only what you can buy next. Descriptions live in the tooltip.
     const shop = document.getElementById('shop');
     shop.replaceChildren();
-    for (const item of SHOP) {
-      const owned = career.owned.includes(item.id);
-      const card = el('div', 'card');
-      if (owned) card.classList.add('owned');
+    for (const item of visibleShop(career)) {
+      const card = el('div', 'card s-card');
       const title = el('span', 'k-title');
-      title.append(el('span', '', item.name), el('span', 'price', owned ? 'owned' : money(item.cost)));
-      card.append(title, el('span', 'k-brief', item.desc));
-      if (!owned) {
-        const btn = el('button', canBuy(career, item) ? 'primary' : '', item.requires && !career.owned.includes(item.requires) ? `Needs ${shopName(item.requires)}` : 'Buy');
-        btn.type = 'button';
-        btn.disabled = !canBuy(career, item);
-        btn.dataset.buy = item.id;
-        btn.addEventListener('click', () => {
-          if (!buy(career, item.id)) return;
-          saveCareer();
-          this.render();
-          milestone(item.node ? `${career.company || 'Your fab'} moved to the ${item.name.replace(' process', '')} process node!` : `${career.company || 'Your company'} unlocked ${item.name}!`);
-        });
-        card.append(btn);
-      }
+      const price = el('span', 'price');
+      price.innerHTML = '<span class="coin-dot" aria-hidden="true"></span>';
+      price.append(item.cost.toLocaleString('en-US'));
+      title.append(el('span', '', item.name), price);
+      card.title = item.desc;
+      const btn = el('button', canBuy(career, item) ? 'primary' : '', 'Buy');
+      btn.type = 'button';
+      btn.disabled = !canBuy(career, item);
+      btn.dataset.buy = item.id;
+      btn.setAttribute('aria-label', `Buy ${item.name} for ${money(item.cost)}. ${item.desc}`);
+      btn.addEventListener('click', () => {
+        if (!buy(career, item.id)) return;
+        saveCareer();
+        this.render();
+        refreshLocks();
+        milestone(item.node ? `${item.name.replace(' process', '')} process!` : `${item.name} unlocked!`);
+      });
+      card.append(title, btn);
       shop.append(card);
     }
+    applyReveals();
   },
 };
 
@@ -1092,13 +1219,16 @@ const challengeCard = {
     this.el.classList.remove('solved');
     if (!ch) return;
     const k = contractById(ch.id);
-    this.el.querySelector('.ch-name').textContent = ch.daily
-      ? ch.name
-      : ch.custom
-        ? `Player level · ${ch.name}`
-        : k
-          ? `${CUSTOMERS[k.customer].name} · ${k.order}`
-          : `Level ${ch.number} of ${LEVELS.length} · ${ch.name}`;
+    const name = this.el.querySelector('.ch-name');
+    name.textContent = ch.daily ? ch.name : ch.custom ? ch.name : k ? k.order : ch.name;
+    name.style.setProperty('--cust', k ? CUSTOMERS[k.customer].color : 'var(--muted)');
+    name.classList.toggle('has-cust', !!k);
+    name.title = k ? CUSTOMERS[k.customer].name : '';
+    const cdemo = this.el.querySelector('.ch-demo');
+    cdemo.dataset.demo = k ? k.id : '';
+    cdemo.hidden = !k;
+    this.el.querySelector('.ch-moretext').hidden = true;
+    this.el.querySelector('#ch-more').setAttribute('aria-expanded', 'false');
     this.renderTable(ch);
     this.el.querySelector('.ch-learned').hidden = true;
     this.el.querySelector('.ch-live').hidden = true;
@@ -1109,12 +1239,10 @@ const challengeCard = {
     this.el.querySelector('.ch-hint p').textContent = ch.hint;
     this.el.querySelector('.ch-hint').open = false;
     const d = k && career.done[k.id];
-    const terms = k
-      ? `Pays ${money(k.base)}, plus ${money(k.bonus)} each for ${Object.entries(k.targets)
-        .map(([m, v]) => (m === 'area' ? `≤${v} gates` : m === 'latency' ? `≤${v} ticks` : `≤${v} output flips`))
-        .join(', ')}.`
-      : '';
-    this.el.querySelector('.ch-summary').textContent = d ? `Shipped (${money(d.paid)} so far). Beat a target for bonus pay.` : terms;
+    const terms = this.el.querySelector('.ch-terms');
+    terms.replaceChildren(...(k ? termsChips(k, d) : []));
+    terms.hidden = !k;
+    this.el.querySelector('.ch-summary').textContent = '';
     this.el.querySelector('.ch-details').replaceChildren();
   },
   check() {
@@ -1160,18 +1288,22 @@ const challengeCard = {
       const cust = CUSTOMERS[k.customer].name;
       const met = Object.keys(k.targets).filter((m) => res.metrics[m]);
       const stars = Object.keys(k.targets).map((m) => `${res.metrics[m] ? '★' : '☆'} ${m}`).join('  ');
-      this.el.querySelector('.ch-summary').textContent = res.paid
-        ? `★ Shipped! ${cust} paid ${money(res.paid)}${res.fab ? ` after ${money(res.fab)} fab on ${NODES[nodeLevel(career)].name}` : ''}. ${score}.`
-        : `★ Passes again: ${score}. No new bonus this time.`;
+      const summary = this.el.querySelector('.ch-summary');
+      summary.textContent = res.paid ? `Shipped! +${money(res.paid)}` : 'Passes again';
+      // The long version waits behind "?".
       const learned = this.el.querySelector('.ch-learned');
       learned.hidden = false;
-      learned.textContent = `${stars}${met.length < Object.keys(k.targets).length ? ' · beat the targets for bonus pay' : ''}${ch.learned ? ` · What you learned: ${ch.learned}` : ''}`;
+      learned.textContent = `${res.paid ? `${cust} paid ${money(res.paid)}${res.fab ? ` after ${money(res.fab)} fab on ${NODES[nodeLevel(career)].name}` : ''}. ` : ''}${score}. ${stars}${met.length < Object.keys(k.targets).length ? ' · beat the targets for bonus pay' : ''}${ch.learned ? ` · What you learned: ${ch.learned}` : ''}`;
       const next = CONTRACTS.find((c) => !career.done[c.id] && isOpen(career, c));
       const btn = this.el.querySelector('#ch-next');
       btn.hidden = false;
       btn.textContent = next ? `Next: ${next.order} →` : 'Back to HQ →';
       btn.dataset.next = next ? next.id : '';
-      celebrate(met.length, res.paid ? `${cust} paid ${money(res.paid)}` : 'No new bonus this time', 'Shipped', Object.keys(k.targets).length);
+      celebrate(met.length, res.paid ? `+${money(res.paid)}` : 'No new bonus', 'Shipped', Object.keys(k.targets).length);
+      applyReveals(); // the coin counter (and other new things) may appear now
+      coinBurst(document.getElementById('ch-check'));
+      setTimeout(() => setMoney(), 500);
+      this.el.querySelector('.ch-terms').replaceChildren(...termsChips(k, career.done[k.id]));
       if (first) milestone(`${cust} is your first customer! ${money(res.paid)} in the bank.`);
       else if (res.paid) toast(`${cust} paid ${money(res.paid)}. Balance ${money(career.money)}.`);
       return;
@@ -1263,6 +1395,12 @@ document.getElementById('daily-btn').addEventListener('click', () => {
 });
 
 document.getElementById('ch-check').addEventListener('click', () => challengeCard.check());
+document.getElementById('ch-more').addEventListener('click', (e) => {
+  const more = challengeCard.el.querySelector('.ch-moretext');
+  more.hidden = !more.hidden;
+  e.currentTarget.setAttribute('aria-expanded', String(!more.hidden));
+  challengeCard.el.classList.remove('collapsed');
+});
 document.querySelector('#challenge .ch-name').addEventListener('click', () => {
   challengeCard.el.classList.toggle('collapsed');
 });
@@ -1379,6 +1517,15 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('resize', () => view.resize());
+// The board can first get a size only after HQ hides; refit when it does.
+if (typeof ResizeObserver === 'function') {
+  const ro = new ResizeObserver(() => {
+    const was = view.w;
+    view.resize();
+    if (was < 2 && view.w >= 2) app.fit();
+  });
+  for (const id of ['stage', 'board', 'board3d']) ro.observe(document.getElementById(id));
+}
 {
   let saved = null;
   try {
@@ -1486,13 +1633,16 @@ app.setPlaying(true);
 boot().then(() => {
   app.history.reset(app.boardData());
   app.refreshHistory();
-  if (!app.bootedFromShare) home.show(); // the campaign map is the front door
+  if (!app.bootedFromShare) home.show(); // company HQ is the front door
+  else refreshLocks();
 });
 requestAnimationFrame(frame);
+animateDemos((id) => contractById(id), matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 // Exposed for debugging and automated screenshots.
 window.sparkloom = {
   app, grid, engine, tour, setViewMode,
+  play: (id) => home.play(id),
   get view() {
     return view;
   },
