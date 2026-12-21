@@ -159,7 +159,13 @@ shipped work. Every company in the game is invented.
   it needs.
 - **Locks**: while a contract is open, parts you don't own are hidden from the
   toolbar and you can't build off the die. The sandbox shows every part you own
-  or have unlocked.
+  or have unlocked. The order's own toggles, lamps, displays and labels are
+  fixed: a drag that starts on one, Erase and Delete all leave them alone.
+- **Framing**: in 3D, opening a contract, or pressing **F**, shows the whole
+  die at the standard angle. The fit avoids the cards, the hint line and the
+  camera buttons, and uses the space beside the contract card on short, wide
+  windows. After a turn or orbit, the board comes back on screen if it left;
+  a zoom you chose yourself is kept.
 - **Tuning**: `test/career.test.js` plays the game with a simulated player. A
   player who never earns a bonus still finishes every contract, and a typical
   player unlocks something every 1–3 contracts.
@@ -599,6 +605,7 @@ src/ui/storage.js    guarded localStorage (autosave + named saves)
 src/core/reveal.js   progressive reveal: what HQ, the shop and the toolbar show
 src/ui/demo.js       animated mini demos on contract cards
 src/core/guide.js    step-by-step guides for the first contracts
+src/core/names.js    display names for every part type
 src/ui/coach.js      one-time tip bubbles for each new mechanic
 src/core/intro.js    first-run intro checks (is it an AND gate yet?)
 src/ui/tour.js       first-run intro
@@ -620,6 +627,7 @@ test/perf.test.js    benchmark: 200-gate board tick and rebuild time
 test/intro.test.js   the intro's AND-gate detector
 test/reveal.test.js  reveal gating (nothing locked shown) and old-save migration
 test/guide.test.js   each guide solves its level using parts the player has
+test/names.test.js   every part type has a name (no "New undefined")
 test/sw.test.js      precache list and cache version are current
 test/career.test.js  payouts, shop rules, save codes, economy tuning
 test/history.test.js undo/redo, branch drop, toggle-only edits, cap

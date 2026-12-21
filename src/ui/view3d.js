@@ -388,10 +388,19 @@ export class View3D {
     this.pitch = Math.min(1.45, Math.max(0.35, this.pitch + dpitch));
   }
 
-  snapIso(turn = 0) {
+  // `contain`: afterwards, bring the board back on screen (see contain()).
+  // Pinch-twists skip it: the fingers are already placing the view.
+  snapIso(turn = 0, contain = true) {
     const q = Math.PI / 2;
     const yaw = Math.round((this.yaw - Math.PI / 4) / q + turn) * q + Math.PI / 4;
-    this.anim = { from: [this.yaw, this.pitch], to: [yaw, ISO_PITCH], t0: performance.now(), ms: 320 };
+    this.anim = { from: [this.yaw, this.pitch], to: [yaw, ISO_PITCH], t0: performance.now(), ms: 320, contain };
+  }
+
+  // Back to the standard isometric angle at once (new contract, F to fit).
+  resetAngle() {
+    this.anim = null;
+    this.yaw = Math.PI / 4; // A on the left, Q on the right, as the level is drawn
+    this.pitch = ISO_PITCH;
   }
 
   topDown() {
@@ -399,30 +408,60 @@ export class View3D {
     this.anim = { from: [this.yaw, this.pitch], to: [top ? this.yaw : Math.round(this.yaw / (Math.PI / 2)) * (Math.PI / 2), top ? ISO_PITCH : 1.45], t0: performance.now(), ms: 320 };
   }
 
-  fit(bounds, pad = 2, top = 0) {
-    const h = Math.max(120, this.h - top);
+  // The zoom at which `bounds` (plus `pad` cells) fits a w×h area at the
+  // current camera angle.
+  fitZoom(bounds, pad, h, w = this.w) {
+    const { right, up } = this.basis();
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const x of [bounds.minX - pad, bounds.maxX + 1 + pad]) {
+      for (const z of [bounds.minY - pad, bounds.maxY + 1 + pad]) {
+        for (const y of [0, 1]) {
+          const u = x * right[0] + y * right[1] + z * right[2], v = x * up[0] + y * up[1] + z * up[2];
+          x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v);
+        }
+      }
+    }
+    return Math.min(2.2, Math.max(0.15, Math.min(w / (x1 - x0), h / (y1 - y0)) / CELL));
+  }
+
+  fit(bounds, pad = 2, top = 0, bottom = 0, left = 0) {
+    this.lastFit = { bounds, pad, top, bottom, left };
+    const h = Math.max(120, this.h - top - bottom);
+    const w = Math.max(120, this.w - left);
     const cx = bounds ? (bounds.minX + bounds.maxX + 1) / 2 : 0;
     const cz = bounds ? (bounds.minY + bounds.maxY + 1) / 2 : 0;
     this.tx = cx;
     this.tz = cz;
-    if (bounds) {
-      const { right, up } = this.basis();
-      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      for (const x of [bounds.minX - pad, bounds.maxX + 1 + pad]) {
-        for (const z of [bounds.minY - pad, bounds.maxY + 1 + pad]) {
-          for (const y of [0, 1]) {
-            const u = x * right[0] + y * right[1] + z * right[2], v = x * up[0] + y * up[1] + z * up[2];
-            x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v);
-          }
-        }
-      }
-      this.zoom = Math.min(2.2, Math.max(0.15, Math.min(this.w / (x1 - x0), h / (y1 - y0)) / CELL));
-    } else {
-      this.zoom = 1;
-    }
-    // Centre the board in the space below the overlay cards.
+    this.zoom = bounds ? this.fitZoom(bounds, pad, h, w) : 1;
+    this.lastFit.zoom = this.zoom;
+    // Centre the board in the space the overlay cards leave free.
     const [sx, sy] = this.project(cx, 0, cz);
-    this.panBy(this.w / 2 - sx, top + h / 2 - sy);
+    this.panBy(left + w / 2 - sx, top + h / 2 - sy);
+  }
+
+  // After the camera turns: if the last fitted board no longer fits, zoom out
+  // just enough and bring it back to the middle. A closer zoom you chose is
+  // kept when the board still fits.
+  contain() {
+    const f = this.lastFit;
+    if (!f || !f.bounds || this.w < 2) return;
+    const h = Math.max(120, this.h - f.top - (f.bottom || 0));
+    const w = Math.max(120, this.w - (f.left || 0));
+    const b = f.bounds;
+    const corners = [];
+    for (const x of [b.minX, b.maxX + 1]) for (const z of [b.minY, b.maxY + 1]) corners.push(this.project(x, 0, z));
+    const inside = corners.every(([sx, sy]) => sx >= (f.left || 0) && sx <= this.w && sy >= f.top && sy <= this.h - (f.bottom || 0));
+    if (inside) return;
+    const cx = (b.minX + b.maxX + 1) / 2, cz = (b.minY + b.maxY + 1) / 2;
+    if (this.zoom > f.zoom * 1.05) {
+      // you zoomed in on purpose: keep it, unless the board has left the screen entirely
+      const [sx, sy] = this.project(cx, 0, cz);
+      if (sx >= 0 && sx <= this.w && sy >= 0 && sy <= this.h) return;
+    } else {
+      this.zoom = Math.min(this.zoom, this.fitZoom(b, f.pad, h, w));
+    }
+    const [sx, sy] = this.project(cx, 0, cz);
+    this.panBy((f.left || 0) + w / 2 - sx, f.top + h / 2 - sy);
   }
 
   camState() {
@@ -621,7 +660,10 @@ export class View3D {
       const g2 = this.ground(this.w / 2, this.h / 2);
       this.tx += g[0] - g2[0];
       this.tz += g[1] - g2[1];
-      if (t >= 1) this.anim = null;
+      if (t >= 1) {
+        this.anim = null;
+        if (a.contain) this.contain();
+      }
     }
     const gl = this.gl;
     const { engine } = this;

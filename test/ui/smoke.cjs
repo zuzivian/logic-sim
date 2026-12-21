@@ -218,6 +218,15 @@ async function touch(page, cdp, frames) {
     await page.click('#continue'); // Signal pass-through
     await page.evaluate(() => window.sparkloom.view.skipFly?.()); // land the intro flyover first
     await page.click('button[data-tool="trace"]');
+    // Dragging a trace that starts on toggle A (as the QA run did) keeps A.
+    const [ax, ay] = await cellPos(page, 0, 0);
+    const [bx, by] = await cellPos(page, 3, 0);
+    await page.mouse.move(ax, ay);
+    await page.mouse.down();
+    await page.mouse.move(bx, by, { steps: 8 });
+    await page.mouse.up();
+    const keptA = await page.evaluate(() => (window.sparkloom.grid.get(0, 0) || {}).type);
+    check(keptA === 'switch', `contract: a trace dragged from A leaves the toggle in place (${keptA})`);
     for (let x = 1; x <= 11; x++) {
       const [px, py] = await cellPos(page, x, 0);
       await page.mouse.click(px, py);
@@ -322,18 +331,33 @@ async function touch(page, cdp, frames) {
     const g2 = await page.evaluate(() => ({ step: window.sparkloom.view.moments.guide, pulse: document.querySelector('.guide-pulse')?.dataset.tool, coach: document.querySelector('.coach')?.textContent }));
     check(g2.step && g2.step.tool === 'nand' && g2.pulse === 'nand' && /NAND|Hand/.test(g2.coach || ''), `first run (${name}): contract 2 guides you to NAND (${JSON.stringify({ pulse: g2.pulse, coach: g2.coach })})`);
     await page.screenshot({ path: path.join(SHOTS, `guided-contract2-${name}.png`) });
+    await page.click('button[data-tool="nand"]');
+    const label = await page.evaluate(() => ({ insp: document.querySelector('#inspector .insp-name')?.textContent, undef: /undefined|NaN/.test(document.body.innerText) }));
+    check(label.insp === 'New NAND' && !label.undef, `first run (${name}): picking NAND says "New NAND", and no "undefined" anywhere (${JSON.stringify(label)})`);
     await page.screenshot({ path: path.join(SHOTS, `second-hq-${name}.png`) });
     check(errors.length === 0, `first run (${name}): no console errors ${errors.join(' ')}`);
     await ctx.close();
   }
 
   // A veteran's HQ, for the screenshots.
-  for (const [name, opts] of [['desktop', VIEWPORTS[0].opts], ['375', { viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true }]]) {
+  for (const [name, opts] of [['desktop', VIEWPORTS[0].opts], ['1280×599', { viewport: { width: 1280, height: 599 } }], ['375', { viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true }]]) {
     const ctx = await browser.newContext(opts);
     await seedWith(careerJSON({ money: 640, earned: 1800, owned: ['gates', 'bridge', 'die-m'] }))(ctx);
     const page = await ctx.newPage();
     await page.goto(base);
     await page.waitForTimeout(900);
+    const cut = await page.evaluate(() => {
+      const box = document.querySelector('#home .home-inner, #home > *')?.getBoundingClientRect() || document.getElementById('home').getBoundingClientRect();
+      const out = [];
+      for (const e of document.querySelectorAll('#home .card, #home .k-title, #home .c-title')) {
+        if (!e.offsetParent) continue;
+        const r = e.getBoundingClientRect();
+        if (innerWidth > 700 && r.right > box.right + 1) out.push(`edge:${e.textContent.slice(0, 20)}`);
+        if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== 'visible') out.push(`text:${e.textContent.slice(0, 20)}`);
+      }
+      return { out, undef: /undefined|NaN/.test(document.body.innerText) };
+    });
+    check(cut.out.length === 0 && !cut.undef, `veteran HQ (${name}): no card or title is cut off, no "undefined" (${JSON.stringify(cut)})`);
     await page.screenshot({ path: path.join(SHOTS, `veteran-hq-${name}.png`), fullPage: true });
     await ctx.close();
   }
@@ -356,6 +380,50 @@ async function touch(page, cdp, frames) {
     check(cards > 0, `offline: gallery opens with no network (${cards} cards)`);
     await ctx.setOffline(false);
     check(errors.length === 0, 'offline: no console errors');
+    await ctx.close();
+  }
+
+  // 3D framing: a contract's whole die is on screen when it opens, after a
+  // quarter turn and after a free orbit, at a short laptop and a small phone.
+  for (const [name, opts] of [['1280×600', { viewport: { width: 1280, height: 600 } }], ['375×667', { viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true }]]) {
+    const { ctx, page, errors } = await open(browser, base, opts, seedWith(careerJSON({ done: { wire: { paid: 100, metrics: {} } } })));
+    await page.click('#continue'); // Inverter chip
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.sparkloom.view.skipFly?.());
+    const framed = () => page.evaluate(() => {
+      const v = window.sparkloom.view, d = v.die;
+      const pts = [[d.x0, d.y0], [d.x1 + 1, d.y0], [d.x1 + 1, d.y1 + 1], [d.x0, d.y1 + 1]].map(([x, z]) => v.project(x, 0, z));
+      return { ok: pts.every(([sx, sy]) => sx >= -1 && sx <= v.w + 1 && sy >= -1 && sy <= v.h + 1), pts: pts.map((p) => p.map(Math.round)), w: v.w, h: v.h };
+    });
+    let f = await framed();
+    check(f.ok, `framing (${name}): the whole die is on screen when the contract opens (${JSON.stringify(f)})`);
+    for (let i = 0; i < 2; i++) {
+      await page.evaluate(() => window.sparkloom.view.snapIso(1)); // what Q does
+      await page.waitForTimeout(600);
+    }
+    f = await framed();
+    check(f.ok, `framing (${name}): still on screen after turning the camera (${JSON.stringify(f)})`);
+    await page.evaluate(() => {
+      const v = window.sparkloom.view;
+      v.orbit(0.9, 0.5); // a steep free orbit, then let go
+      v.contain();
+    });
+    f = await framed();
+    check(f.ok, `framing (${name}): a free orbit brings the die back in (${JSON.stringify(f)})`);
+    const kept = await page.evaluate(() => {
+      const v = window.sparkloom.view;
+      v.zoomAt(v.w / 2, v.h / 2, 2); // zoom in on purpose
+      const z = v.zoom;
+      v.orbit(0.3, 0);
+      v.contain();
+      return Math.abs(v.zoom - z) < 1e-9;
+    });
+    check(kept, `framing (${name}): a zoom you chose is kept after a turn`);
+    await page.evaluate(() => window.sparkloom.play('wire')); // another contract
+    await page.waitForTimeout(200);
+    const yaw = await page.evaluate(() => (window.sparkloom.view.skipFly?.(), window.sparkloom.view.yaw));
+    check(Math.abs(yaw - Math.PI / 4) < 1e-6, `framing (${name}): the next contract starts from the standard angle (${yaw.toFixed(2)})`);
+    check(errors.length === 0, `framing (${name}): no console errors ${errors.join(' ')}`);
     await ctx.close();
   }
 
