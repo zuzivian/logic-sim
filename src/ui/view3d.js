@@ -1,0 +1,687 @@
+// Voxel view: the same board drawn as a small block world in WebGL2.
+//
+// Every part becomes one or more boxes, all drawn with ONE instanced draw call:
+// traces are low glowing slabs whose lit part travels outward from the driver,
+// gates are blocks with their name on the top face and a nub on the front that
+// lights with the output, toggles are levers, lamps are blocks that glow.
+// The camera is orthographic: it orbits around a target on the ground, snaps
+// to isometric angles, and picks cells by casting a ray onto the ground plane.
+// Labels, hover and selection outlines go on the 2D canvas laid over the top.
+// The simulation engine is untouched; this only reads it, like the 2D view.
+import { DIRS, nodeCell } from '../core/engine.js';
+import { parseKey } from '../core/grid.js';
+import { CELL, GATE_STYLE, PALETTE } from './view.js';
+
+const ISO_PITCH = Math.atan(1 / Math.SQRT2); // 35.26°, true isometric
+const QUALITY_LEVELS = [1, 0.75, 0.5, 0.375];
+const MAX_STEP_MS = 45;
+const SPARK_SPEED = 2.2;
+const SPARK_GAP = 0.9;
+const BUSY_WIRES = 250;
+const FLOATS = 16; // per instance: pos3 size3 color3 emit icon tint3 pad2
+
+const hex = (h) => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+// Our own block palette (night workshop): slate bodies, amber current, mint power.
+const C = {
+  ground: hex('#141722'),
+  line: hex('#262b3e'),
+  traceOff: hex('#566080'),
+  traceOn: hex('#ffb547'),
+  spark: hex('#fff3d6'),
+  busOff: hex('#2f4a52'),
+  busOn: hex('#5fe0cf'),
+  body: hex('#4a5374'),
+  plate: hex('#353c58'),
+  spring: hex('#6ff0c0'),
+  knobOff: hex('#7a84a6'),
+  lampOff: hex('#5a6078'),
+  lampOn: hex('#ffd56b'),
+  nubOff: hex('#5c6586'),
+  segOn: hex('#ff9d5c'),
+  white: [1, 1, 1],
+};
+const ACCENT = Object.fromEntries(Object.entries(GATE_STYLE).map(([k, s]) => [k, hex(s.accent)]));
+
+// Icon atlas: 8×8 tiles of 64px. Gate names, then hex digits 0–F.
+const ICONS = ['NOT', 'AND', 'OR', 'XOR', 'DLY', 'SR', 'J', 'S', 'DFF', 'CLK'];
+const ICON_OF = { not: 0, and: 1, or: 2, xor: 3, delay: 4, latch: 5, join: 6, split: 7, dff: 8, clock: 9 };
+const DIGIT0 = 16;
+const SEGMENTS = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f, 0x77, 0x7c, 0x39, 0x5e, 0x79, 0x71];
+
+const VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNormal;
+layout(location=2) in vec2 aUv;
+layout(location=3) in vec3 iPos;
+layout(location=4) in vec3 iSize;
+layout(location=5) in vec3 iColor;
+layout(location=6) in vec2 iEmitIcon;
+layout(location=7) in vec3 iTint;
+uniform mat4 uVP;
+out vec3 vNormal; out vec2 vUv; out vec3 vColor; out float vEmit; out float vIcon; out vec3 vTint; out vec2 vFace;
+void main() {
+  vec3 p = iPos + aPos * iSize;
+  gl_Position = uVP * vec4(p, 1.0);
+  vNormal = aNormal; vUv = aUv; vColor = iColor; vEmit = iEmitIcon.x; vIcon = iEmitIcon.y; vTint = iTint;
+  // face size in cells, so the bevel stays even on long thin boxes
+  vFace = abs(aNormal.y) > 0.5 ? iSize.xz : abs(aNormal.x) > 0.5 ? iSize.zy : iSize.xy;
+}`;
+const FS = `#version 300 es
+precision mediump float;
+in vec3 vNormal; in vec2 vUv; in vec3 vColor; in float vEmit; in float vIcon; in vec3 vTint; in vec2 vFace;
+uniform sampler2D uAtlas; uniform vec3 uLight; uniform float uAlpha; uniform float uTurn;
+out vec4 o;
+void main() {
+  float diff = 0.62 + 0.48 * max(dot(normalize(vNormal), uLight), 0.0);
+  vec3 c = vColor;
+  if (vIcon >= 0.0 && vNormal.y > 0.5) {
+    vec2 tile = vec2(mod(vIcon, 8.0), floor(vIcon / 8.0));
+    // turn the icon with the camera (in quarter turns) so it always reads
+    vec2 q = vUv - 0.5;
+    float k = uTurn * 1.5707963;
+    vec2 r = vec2(cos(k) * q.x - sin(k) * q.y, sin(k) * q.x + cos(k) * q.y) + 0.5;
+    float a = texture(uAtlas, (tile + clamp(r, 0.02, 0.98)) / 8.0).a;
+    c = mix(c, vTint, a);
+  }
+  vec2 e = min(vUv, 1.0 - vUv) * vFace;
+  float bevel = mix(0.72, 1.0, smoothstep(0.0, 0.045, min(e.x, e.y)));
+  vec3 lit = c * diff * bevel;
+  o = vec4(mix(lit, c * 1.25, vEmit), uAlpha);
+}`;
+const GROUND_VS = `#version 300 es
+layout(location=0) in vec2 aXZ;
+uniform mat4 uVP;
+out vec2 vXZ;
+void main() { vXZ = aXZ; gl_Position = uVP * vec4(aXZ.x, 0.0, aXZ.y, 1.0); }`;
+const GROUND_FS = `#version 300 es
+precision mediump float;
+in vec2 vXZ; uniform vec3 uGround; uniform vec3 uLine; uniform float uPx;
+out vec4 o;
+void main() {
+  vec2 g = abs(fract(vXZ) - 0.5);
+  float d = 0.5 - max(g.x, g.y);
+  float line = 1.0 - smoothstep(0.0, uPx * 1.2, d);
+  o = vec4(mix(uGround, uLine, line), 1.0);
+}`;
+
+function cube() {
+  // 6 faces × 2 triangles; each vertex: pos3 normal3 uv2
+  const f = [
+    [[0, 1, 0], [-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]],
+    [[0, -1, 0], [-1, -1, 1], [1, -1, 1], [1, -1, -1], [-1, -1, -1]],
+    [[1, 0, 0], [1, -1, 1], [1, 1, 1], [1, 1, -1], [1, -1, -1]],
+    [[-1, 0, 0], [-1, -1, -1], [-1, 1, -1], [-1, 1, 1], [-1, -1, 1]],
+    [[0, 0, 1], [-1, -1, 1], [-1, 1, 1], [1, 1, 1], [1, -1, 1]],
+    [[0, 0, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, -1]],
+  ];
+  const out = [];
+  for (const [n, ...q] of f) {
+    for (const i of [0, 2, 1, 0, 3, 2]) {
+      const [x, y, z] = q[i];
+      // uv follows the face's own axes: top (x, z), sides (z, y) or (x, y)
+      const uv = n[1] ? [x, z] : n[0] ? [z, y] : [x, y];
+      out.push(x / 2, y / 2, z / 2, ...n, (uv[0] + 1) / 2, (uv[1] + 1) / 2);
+    }
+  }
+  return new Float32Array(out);
+}
+
+export function webgl2Available() {
+  try {
+    return !!document.createElement('canvas').getContext('webgl2');
+  } catch {
+    return false;
+  }
+}
+
+export class View3D {
+  constructor(glCanvas, overlay, engine) {
+    this.canvas = overlay; // the 2D canvas on top: input and labels
+    this.glCanvas = glCanvas;
+    this.ctx = overlay.getContext('2d');
+    const gl = glCanvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'default' });
+    if (!gl) throw new Error('WebGL2 is not available');
+    this.gl = gl;
+    this.engine = engine;
+    this.hover = null;
+    this.tool = 'hand';
+    this.ghost = {};
+    this.selected = null;
+    this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.zoom = 1;
+    this.tx = 0; // camera target on the ground, in cells
+    this.tz = 0;
+    this.yaw = Math.PI / 4;
+    this.pitch = ISO_PITCH;
+    this.anim = null; // camera easing toward a snapped angle
+    this._ox = 0;
+    this._oy = 0;
+    this.data = new Float32Array(FLOATS * 1024);
+    this.n = 0;
+    this.setup();
+    this.resize();
+  }
+
+  get cs() {
+    return CELL * this.zoom;
+  }
+
+  // The 2D view pans by writing ox/oy; here the same writes slide the camera.
+  get ox() {
+    return this._ox;
+  }
+  set ox(v) {
+    this.panBy(v - this._ox, 0);
+    this._ox = v;
+  }
+  get oy() {
+    return this._oy;
+  }
+  set oy(v) {
+    this.panBy(0, v - this._oy);
+    this._oy = v;
+  }
+
+  setup() {
+    const gl = this.gl;
+    const prog = (vs, fs) => {
+      const p = gl.createProgram();
+      for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+        gl.attachShader(p, s);
+      }
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      return p;
+    };
+    this.prog = prog(VS, FS);
+    this.groundProg = prog(GROUND_VS, GROUND_FS);
+    this.u = {};
+    for (const name of ['uVP', 'uAtlas', 'uLight', 'uAlpha', 'uTurn']) this.u[name] = gl.getUniformLocation(this.prog, name);
+    this.gu = {};
+    for (const name of ['uVP', 'uGround', 'uLine', 'uPx']) this.gu[name] = gl.getUniformLocation(this.groundProg, name);
+
+    this.vao = gl.createVertexArray();
+    gl.bindVertexArray(this.vao);
+    const geo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, geo);
+    gl.bufferData(gl.ARRAY_BUFFER, cube(), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+    this.inst = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.inst);
+    const attr = (loc, size, offset) => {
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, FLOATS * 4, offset * 4);
+      gl.vertexAttribDivisor(loc, 1);
+    };
+    attr(3, 3, 0);
+    attr(4, 3, 3);
+    attr(5, 3, 6);
+    attr(6, 2, 9);
+    attr(7, 3, 11);
+    gl.bindVertexArray(null);
+
+    this.groundVao = gl.createVertexArray();
+    gl.bindVertexArray(this.groundVao);
+    this.groundBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.groundBuf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindVertexArray(null);
+
+    this.atlas = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.atlas);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.drawAtlas());
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+  }
+
+  drawAtlas() {
+    const T = 64;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = T * 8;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#fff';
+    g.strokeStyle = '#fff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    ICONS.forEach((text, i) => {
+      const x = (i % 8) * T, y = Math.floor(i / 8) * T;
+      g.font = `800 ${text.length > 2 ? 24 : 32}px ui-sans-serif, system-ui, sans-serif`;
+      g.fillText(text, x + T / 2, y + T / 2 + 1);
+    });
+    // 7-segment hex digits
+    const seg = (x, y, i) => {
+      const w = 26, h = 40, t = 6, ox = x + (T - w) / 2, oy = y + (T - h) / 2;
+      const r = [
+        [ox + t, oy, w - 2 * t, t], [ox + w - t, oy + t, t, h / 2 - t], [ox + w - t, oy + h / 2, t, h / 2 - t],
+        [ox + t, oy + h - t, w - 2 * t, t], [ox, oy + h / 2, t, h / 2 - t], [ox, oy + t, t, h / 2 - t], [ox + t, oy + h / 2 - t / 2, w - 2 * t, t],
+      ];
+      for (let s = 0; s < 7; s++) if (SEGMENTS[i] & (1 << s)) g.fillRect(...r[s]);
+    };
+    for (let i = 0; i < 16; i++) seg(((DIGIT0 + i) % 8) * T, Math.floor((DIGIT0 + i) / 8) * T, i);
+    return cv;
+  }
+
+  resize() {
+    const r = this.canvas.getBoundingClientRect();
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2) * (this.quality ?? 1);
+    this.w = r.width;
+    this.h = r.height;
+    for (const cv of [this.canvas, this.glCanvas]) {
+      cv.width = Math.max(1, Math.round(r.width * this.dpr));
+      cv.height = Math.max(1, Math.round(r.height * this.dpr));
+    }
+  }
+
+  // Same adaptive resolution as the 2D view.
+  pace(now) {
+    const dt = this.lastFrame ? Math.min(200, now - this.lastFrame) : 16;
+    this.lastFrame = now;
+    this.frameEma = (this.frameEma ?? 16) * 0.9 + dt * 0.1;
+    this.paceFrames = (this.paceFrames || 0) + 1;
+    if (this.paceFrames < 20) return;
+    let i = QUALITY_LEVELS.indexOf(this.quality ?? 1);
+    if (this.frameEma > 30 && i < QUALITY_LEVELS.length - 1) i++;
+    else if (this.frameEma < 18 && i > 0 && now - (this.qualityAt || 0) > 4000) i--;
+    else return;
+    this.quality = QUALITY_LEVELS[i];
+    this.qualityAt = now;
+    this.paceFrames = 0;
+    this.resize();
+  }
+
+  // Camera basis: `back` points from the target to the eye.
+  basis() {
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
+    const back = [cp * sy, sp, cp * cy];
+    const right = [cy, 0, -sy];
+    const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
+    const D = 60;
+    const eye = [this.tx + back[0] * D, back[1] * D, this.tz + back[2] * D];
+    return { back, right, up, eye };
+  }
+
+  viewProj() {
+    const { back, right, up, eye } = this.basis();
+    const s = this.cs;
+    const kx = (2 * s) / this.w, ky = (2 * s) / this.h;
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const hz = 100, c = 60; // depth range around the eye distance
+    // column-major
+    return new Float32Array([
+      kx * right[0], ky * up[0], -back[0] / hz, 0,
+      kx * right[1], ky * up[1], -back[1] / hz, 0,
+      kx * right[2], ky * up[2], -back[2] / hz, 0,
+      -kx * dot(right, eye), -ky * dot(up, eye), (dot(back, eye) - c) / hz, 1,
+    ]);
+  }
+
+  // Screen point -> ground point [x, z] in cell units (x = grid x, z = grid y).
+  ground(sx, sy) {
+    const { back, right, up, eye } = this.basis();
+    const nx = ((sx / this.w) * 2 - 1) * (this.w / (2 * this.cs));
+    const ny = (1 - (sy / this.h) * 2) * (this.h / (2 * this.cs));
+    const o = [0, 1, 2].map((i) => eye[i] + right[i] * nx + up[i] * ny);
+    const t = o[1] / back[1];
+    return [o[0] - back[0] * t, o[2] - back[2] * t];
+  }
+
+  project(x, y, z) {
+    const { right, up, eye } = this.basis();
+    const r = [x - eye[0], y - eye[1], z - eye[2]];
+    const s = this.cs;
+    return [this.w / 2 + (r[0] * right[0] + r[1] * right[1] + r[2] * right[2]) * s, this.h / 2 - (r[0] * up[0] + r[1] * up[1] + r[2] * up[2]) * s];
+  }
+
+  cellAt(sx, sy) {
+    const [x, z] = this.ground(sx, sy);
+    return [Math.floor(x), Math.floor(z)];
+  }
+
+  cellCenter(x, y) {
+    return this.project(x + 0.5, 0, y + 0.5);
+  }
+
+  panBy(dx, dy) {
+    const cx = this.w / 2, cy = this.h / 2;
+    const a = this.ground(cx, cy), b = this.ground(cx + dx, cy + dy);
+    this.tx += a[0] - b[0];
+    this.tz += a[1] - b[1];
+  }
+
+  zoomAt(sx, sy, factor) {
+    const a = this.ground(sx, sy);
+    this.zoom = Math.min(4, Math.max(0.15, this.zoom * factor));
+    const b = this.ground(sx, sy);
+    this.tx += a[0] - b[0];
+    this.tz += a[1] - b[1];
+  }
+
+  // Free orbit (radians); `snapIso` eases to the nearest isometric angle.
+  orbit(dyaw, dpitch) {
+    this.anim = null;
+    this.yaw += dyaw;
+    this.pitch = Math.min(1.45, Math.max(0.35, this.pitch + dpitch));
+  }
+
+  snapIso(turn = 0) {
+    const q = Math.PI / 2;
+    const yaw = Math.round((this.yaw - Math.PI / 4) / q + turn) * q + Math.PI / 4;
+    this.anim = { from: [this.yaw, this.pitch], to: [yaw, ISO_PITCH], t0: performance.now(), ms: 320 };
+  }
+
+  topDown() {
+    const top = this.pitch > 1.3;
+    this.anim = { from: [this.yaw, this.pitch], to: [top ? this.yaw : Math.round(this.yaw / (Math.PI / 2)) * (Math.PI / 2), top ? ISO_PITCH : 1.45], t0: performance.now(), ms: 320 };
+  }
+
+  fit(bounds, pad = 2, top = 0) {
+    const h = Math.max(120, this.h - top);
+    const cx = bounds ? (bounds.minX + bounds.maxX + 1) / 2 : 0;
+    const cz = bounds ? (bounds.minY + bounds.maxY + 1) / 2 : 0;
+    this.tx = cx;
+    this.tz = cz;
+    if (bounds) {
+      const { right, up } = this.basis();
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const x of [bounds.minX - pad, bounds.maxX + 1 + pad]) {
+        for (const z of [bounds.minY - pad, bounds.maxY + 1 + pad]) {
+          for (const y of [0, 1]) {
+            const u = x * right[0] + y * right[1] + z * right[2], v = x * up[0] + y * up[1] + z * up[2];
+            x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v);
+          }
+        }
+      }
+      this.zoom = Math.min(2.2, Math.max(0.15, Math.min(this.w / (x1 - x0), h / (y1 - y0)) / CELL));
+    } else {
+      this.zoom = 1;
+    }
+    // Centre the board in the space below the overlay cards.
+    const [sx, sy] = this.project(cx, 0, cz);
+    this.panBy(this.w / 2 - sx, top + h / 2 - sy);
+  }
+
+  waveT(changeAt, dist, netIdx, now, windowMs) {
+    if (changeAt === -Infinity) return Infinity;
+    const net = this.engine.nets[netIdx];
+    const step = Math.min(MAX_STEP_MS, windowMs / ((net ? net.maxDist : 0) + 1));
+    return (now - changeAt) / step - dist;
+  }
+
+  lampGlow(st, now, windowMs) {
+    let glow = st && st.lit ? 1 : 0;
+    if (st && st.changeAt !== -Infinity) {
+      const arrive = st.via >= 0 ? st.arrive[st.via] : 0;
+      const f = clamp01(this.waveT(st.changeAt, arrive, st.viaNet, now, windowMs));
+      glow = st.lit ? f : 1 - f;
+    }
+    return glow;
+  }
+
+  box(x, y, z, sx, sy, sz, color, emit = 0, icon = -1, tint = C.white) {
+    if ((this.n + 1) * FLOATS > this.data.length) {
+      const d = new Float32Array(this.data.length * 2);
+      d.set(this.data);
+      this.data = d;
+    }
+    const d = this.data, o = this.n++ * FLOATS;
+    d[o] = x; d[o + 1] = y; d[o + 2] = z;
+    d[o + 3] = sx; d[o + 4] = sy; d[o + 5] = sz;
+    d[o + 6] = color[0]; d[o + 7] = color[1]; d[o + 8] = color[2];
+    d[o + 9] = emit; d[o + 10] = icon;
+    d[o + 11] = tint[0]; d[o + 12] = tint[1]; d[o + 13] = tint[2];
+  }
+
+  // A slab from the cell centre toward direction d, covering fraction [a, b] of the half-cell.
+  arm(cx, cz, d, a, b, y, hgt, wid, color, emit) {
+    if (b <= a) return;
+    const [dx, dz] = DIRS[d];
+    const len = (b - a) * 0.5;
+    const mid = (a + b) * 0.25;
+    this.box(cx + dx * mid, y, cz + dz * mid, dx ? len : wid, hgt, dz ? len : wid, color, emit);
+  }
+
+  addWires(now, windowMs, visible) {
+    const engine = this.engine;
+    let busy = 0;
+    for (const id of engine.wires.keys()) {
+      const [x, y] = parseKey(nodeCell(id));
+      if (visible(x, y) && ++busy > BUSY_WIRES) break;
+    }
+    const sparks = !(busy > BUSY_WIRES || this.reducedMotion);
+    const drift = (now / 1000) * SPARK_SPEED;
+    for (const [id, w] of engine.wires) {
+      const k = nodeCell(id);
+      const [x, y] = parseKey(k);
+      if (!visible(x, y)) continue;
+      const cell = engine.grid.cells.get(k);
+      const bus = cell.type === 'bus';
+      const bridgeV = id !== k && id.endsWith('#v');
+      const bridgeH = id !== k && !bridgeV;
+      const cx = x + 0.5, cz = y + 0.5;
+      const yy = bridgeV ? 0.36 : 0.07;
+      const hgt = bus ? 0.16 : 0.12, wid = bus ? 0.4 : 0.24;
+      const off = bus ? C.busOff : C.traceOff, on = bus ? C.busOn : C.traceOn;
+      const conn = bridgeV ? 0b1010 : bridgeH ? 0b0101 : w.conn;
+      const t = this.waveT(w.changeAt, w.dist, w.net, now, windowMs);
+      const settled = t >= 1;
+      // centre post
+      this.box(cx, yy, cz, wid, hgt, wid, w.lit && (settled || t > 0.5) ? on : off, w.lit && (settled || t > 0.5) ? 0.85 : 0);
+      if (bridgeV) {
+        for (const s of [-1, 1]) this.box(cx, 0.2, cz + s * 0.4, 0.2, 0.34, 0.2, C.body);
+      }
+      for (let d = 0; d < 4; d++) {
+        if (!(conn & (1 << d))) continue;
+        // incoming arm fills from the edge in; outgoing arms fill from the centre out
+        const f = settled ? 1 : d === w.enter ? clamp01(t * 2) : clamp01(t * 2 - 1);
+        const litF = w.lit ? f : 1 - f; // fraction lit
+        if (d === w.enter) {
+          this.arm(cx, cz, d, 1 - litF, 1, yy, hgt, wid, on, 0.85);
+          this.arm(cx, cz, d, 0, 1 - litF, yy, hgt, wid, off, 0);
+        } else {
+          this.arm(cx, cz, d, 0, litF, yy, hgt, wid, on, 0.85);
+          this.arm(cx, cz, d, litF, 1, yy, hgt, wid, off, 0);
+        }
+        if (sparks && w.lit && litF > 0.99) {
+          // little bright motes drifting away from the driver
+          const L = w.dist + (d === w.enter ? -0.5 : 0);
+          for (let s = (((drift - L) % SPARK_GAP) + SPARK_GAP) % SPARK_GAP; s <= 0.5; s += SPARK_GAP) {
+            const u = d === w.enter ? 0.5 - s : s;
+            this.box(cx + DIRS[d][0] * u, yy + hgt / 2 + 0.04, cz + DIRS[d][1] * u, 0.08, 0.08, 0.08, C.spark, 1);
+          }
+        }
+      }
+    }
+  }
+
+  addPart(c, st, x, y, now, windowMs, ghost = false) {
+    const cx = x + 0.5, cz = y + 0.5;
+    const dir = c.dir || 0;
+    const nub = (lit, d = dir, y0 = 0.22) => this.box(cx + DIRS[d][0] * 0.42, y0, cz + DIRS[d][1] * 0.42, DIRS[d][0] ? 0.14 : 0.26, 0.16, DIRS[d][1] ? 0.14 : 0.26, lit ? C.traceOn : C.nubOff, lit ? 0.9 : 0);
+    switch (c.type) {
+      case 'source': {
+        const pulse = this.reducedMotion ? 0.6 : 0.6 + 0.3 * Math.sin(now / 420);
+        this.box(cx, 0.06, cz, 0.86, 0.12, 0.86, C.plate);
+        this.box(cx, 0.36, cz, 0.56, 0.5, 0.56, C.spring, pulse);
+        return;
+      }
+      case 'switch': {
+        const k = st ? clamp01((now - st.toggledAt) / 140) : 1;
+        const pos = c.on ? k : 1 - k; // 0 = off (west), 1 = on (east)
+        this.box(cx, 0.08, cz, 0.86, 0.16, 0.6, C.body);
+        this.box(cx, 0.17, cz, 0.6, 0.04, 0.18, c.on ? mix(C.spring, C.body, 0.5) : C.plate);
+        const lx = cx - 0.2 + 0.4 * pos;
+        this.box(lx, 0.36, cz, 0.12, 0.4, 0.12, C.knobOff);
+        this.box(lx, 0.6, cz, 0.2, 0.16, 0.2, c.on ? C.spring : C.knobOff, c.on ? 0.8 : 0);
+        return;
+      }
+      case 'lamp': {
+        const g = ghost ? 0 : this.lampGlow(st, now, windowMs);
+        this.box(cx, 0.06, cz, 0.8, 0.12, 0.8, C.plate);
+        this.box(cx, 0.4, cz, 0.62, 0.56, 0.62, mix(C.lampOff, C.lampOn, g), g);
+        if (g > 0.05) this.glows.push([cx, cz, g]);
+        return;
+      }
+      case 'display': {
+        const v = st ? st.value & 15 : 0;
+        this.box(cx, 0.22, cz, 0.86, 0.44, 0.86, C.plate, 0, DIGIT0 + v, st ? C.segOn : C.knobOff);
+        return;
+      }
+      case 'label':
+        return; // drawn as text on the overlay
+      default: {
+        const accent = ACCENT[c.type] || C.body;
+        const icon = ICON_OF[c.type] ?? -1;
+        let out = st ? st.out : 0;
+        if (c.type === 'latch' || c.type === 'dff') out = st ? st.q : 0;
+        const bodyC = mix(C.body, accent, 0.42);
+        const pulse = c.type === 'clock' && out ? 0.25 : 0;
+        this.box(cx, 0.29, cz, 0.8, 0.58, 0.8, bodyC, pulse, icon, mix(accent, C.white, 0.35));
+        nub(!!out);
+        if (c.type === 'latch' || c.type === 'dff') nub(!!st && !st.q, c.type === 'latch' ? (dir + 2) & 3 : (dir + 1) & 3, 0.12);
+      }
+    }
+  }
+
+  render(now, windowMs) {
+    this.pace(now);
+    if (this.anim) {
+      const a = this.anim, t = clamp01((now - a.t0) / a.ms), k = 1 - (1 - t) ** 3;
+      const g = this.ground(this.w / 2, this.h / 2);
+      this.yaw = a.from[0] + (a.to[0] - a.from[0]) * k;
+      this.pitch = a.from[1] + (a.to[1] - a.from[1]) * k;
+      // keep the same ground point in the middle of the screen while turning
+      const g2 = this.ground(this.w / 2, this.h / 2);
+      this.tx += g[0] - g2[0];
+      this.tz += g[1] - g2[1];
+      if (t >= 1) this.anim = null;
+    }
+    const gl = this.gl;
+    const { engine } = this;
+    engine.ensureBuilt?.(now);
+
+    // Visible ground rectangle, from the screen corners.
+    const pts = [[0, 0], [this.w, 0], [0, this.h], [this.w, this.h]].map(([a, b]) => this.ground(a, b));
+    const gx0 = Math.floor(Math.min(...pts.map((p) => p[0]))) - 2, gx1 = Math.ceil(Math.max(...pts.map((p) => p[0]))) + 2;
+    const gz0 = Math.floor(Math.min(...pts.map((p) => p[1]))) - 2, gz1 = Math.ceil(Math.max(...pts.map((p) => p[1]))) + 2;
+    const visible = (x, y) => x >= gx0 && x <= gx1 && y >= gz0 && y <= gz1;
+
+    this.n = 0;
+    this.glows = [];
+    this.addWires(now, windowMs, visible);
+    for (const [k, c] of engine.grid.cells) {
+      if (c.type === 'trace' || c.type === 'bus' || c.type === 'bridge') continue;
+      const [x, y] = parseKey(k);
+      if (visible(x, y)) this.addPart(c, engine.comps.get(k), x, y, now, windowMs);
+    }
+    const solid = this.n;
+    if (this.hover && this.tool !== 'hand' && this.tool !== 'erase' && this.tool !== 'trace' && this.tool !== 'bus' && this.tool !== 'label') {
+      this.addPart({ type: this.tool, on: false, ...this.ghost }, null, this.hover[0], this.hover[1], now, windowMs, true);
+    }
+
+    gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
+    gl.clearColor(...C.ground, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const vp = this.viewProj();
+
+    gl.useProgram(this.groundProg);
+    gl.uniformMatrix4fv(this.gu.uVP, false, vp);
+    gl.uniform3fv(this.gu.uGround, C.ground);
+    gl.uniform3fv(this.gu.uLine, C.line);
+    gl.uniform1f(this.gu.uPx, 1 / Math.max(1, this.cs));
+    gl.bindVertexArray(this.groundVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.groundBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([gx0, gz0, gx0, gz1, gx1, gz1, gx0, gz0, gx1, gz1, gx1, gz0]), gl.STREAM_DRAW);
+    gl.disable(gl.CULL_FACE);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.enable(gl.CULL_FACE);
+
+    gl.useProgram(this.prog);
+    gl.uniformMatrix4fv(this.u.uVP, false, vp);
+    const ly = [0.35, 0.85, 0.45], ll = Math.hypot(...ly);
+    gl.uniform3f(this.u.uLight, ly[0] / ll, ly[1] / ll, ly[2] / ll);
+    gl.uniform1i(this.u.uAtlas, 0);
+    gl.uniform1f(this.u.uTurn, ((Math.round((this.yaw - Math.PI / 4) / (Math.PI / 2)) % 4) + 4) % 4);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.atlas);
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.inst);
+    gl.bufferData(gl.ARRAY_BUFFER, this.data.subarray(0, this.n * FLOATS), gl.STREAM_DRAW);
+    gl.uniform1f(this.u.uAlpha, 1);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, solid);
+    if (this.n > solid) {
+      // the placement ghost: see-through
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.uniform1f(this.u.uAlpha, 0.45);
+      gl.vertexAttribDivisor(3, 1);
+      for (const loc of [3, 4, 5, 6, 7]) gl.vertexAttribPointer(loc, [3, 3, 3, 2, 3][loc - 3], gl.FLOAT, false, FLOATS * 4, ([0, 3, 6, 9, 11][loc - 3] + solid * FLOATS) * 4);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, this.n - solid);
+      for (const loc of [3, 4, 5, 6, 7]) gl.vertexAttribPointer(loc, [3, 3, 3, 2, 3][loc - 3], gl.FLOAT, false, FLOATS * 4, [0, 3, 6, 9, 11][loc - 3] * 4);
+      gl.disable(gl.BLEND);
+    }
+    gl.bindVertexArray(null);
+    this.drawOverlay(visible);
+  }
+
+  // Labels, lamp halos, hover and selection: flat 2D on the canvas above.
+  drawOverlay(visible) {
+    const ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, this.w, this.h);
+    const cs = this.cs;
+    if (this.glows.length && this.glows.length < 120) {
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [x, z, g] of this.glows) {
+        const [sx, sy] = this.project(x, 0.5, z);
+        const r = cs * 0.9;
+        const grad = ctx.createRadialGradient(sx, sy, cs * 0.1, sx, sy, r);
+        grad.addColorStop(0, `rgba(255, 213, 107, ${0.4 * g})`);
+        grad.addColorStop(1, 'rgba(255, 213, 107, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const [k, c] of this.engine.grid.cells) {
+      if (c.type !== 'label') continue;
+      const [x, y] = parseKey(k);
+      if (!visible(x, y)) continue;
+      const [sx, sy] = this.project(x + 0.5, 0.02, y + 0.5);
+      ctx.font = `600 ${Math.max(10, cs * 0.42)}px ui-sans-serif, system-ui, sans-serif`;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = PALETTE.bg;
+      ctx.strokeText(c.text || '', sx, sy);
+      ctx.fillStyle = PALETTE.labelText;
+      ctx.fillText(c.text || '', sx, sy);
+    }
+    const quad = (x, y, color, width) => {
+      const p = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]].map(([a, b]) => this.project(a, 0.01, b));
+      ctx.beginPath();
+      ctx.moveTo(...p[0]);
+      for (let i = 1; i < 4; i++) ctx.lineTo(...p[i]);
+      ctx.closePath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    };
+    if (this.selected) quad(...this.selected, PALETTE.select, 2);
+    if (this.hover) quad(...this.hover, this.tool === 'erase' ? PALETTE.erase : PALETTE.hover, 1.5);
+  }
+}
