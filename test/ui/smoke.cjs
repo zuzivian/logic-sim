@@ -538,6 +538,65 @@ async function touch(page, cdp, frames) {
     await ctx.close();
   }
 
+  // GPU tier: package a lane as a chip, stamp it into all four sockets, ship;
+  // then a shader fills the screen.
+  {
+    const ctx = await browser.newContext(VIEWPORTS[0].opts);
+    await ctx.addInitScript(() => {
+      localStorage.setItem('sparkloom.tour.v1', '1');
+      if (!localStorage.getItem('sparkloom.career.v1')) {
+        localStorage.setItem('sparkloom.career.v1', JSON.stringify({ company: 'Test Foundry', founder: 'Robin', money: 0, owned: ['ip', 'chips', 'registers', 'alu', 'rom', 'bus', 'node-45', 'node-16', 'node-7'], done: {} }));
+      }
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? 'SIMD lane' : undefined));
+    await page.goto(base);
+    await page.waitForTimeout(400);
+    await page.click('#go-sandbox');
+    await page.evaluate(async () => {
+      const { GPU_SOLUTION } = await import('/src/core/chapter6.js');
+      const { grid, app } = window.sparkloom;
+      grid.clear();
+      for (const [x, y, c] of GPU_SOLUTION.lanes4[0][2].ip.cells) grid.set(x, y, { ...c });
+      app.markDirty();
+    });
+    await page.click('#board-btn');
+    await page.click('#save-ip');
+    await page.keyboard.press('Escape');
+    await page.click('#home-btn');
+    await page.click('#contracts .card:has-text("Four-lane SIMD array")');
+    await page.evaluate(() => window.sparkloom.view.skipFly?.());
+    await page.click('[data-tool="ip"]');
+    await page.click('#ip-list button:has-text("Chip")');
+    for (let i = 0; i < 4; i++) {
+      const [px, py] = await cellPos(page, 12, 4 * i);
+      await page.mouse.click(px, py);
+    }
+    const chips = await page.evaluate(() => [0, 1, 2, 3].filter((i) => (window.sparkloom.grid.get(12, 4 * i) || {}).type === 'chip').length);
+    check(chips === 4, `gpu: the lane chip stamps into all four sockets (${chips})`);
+    await page.click('#ch-check');
+    await page.waitForTimeout(200);
+    let career = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')));
+    check(!!career.done.lanes4, 'gpu: four lanes run one instruction across their own data and ship');
+    await page.click('#home-btn');
+    await page.click('#contracts .card:has-text("Fractal shader")');
+    await page.evaluate(async () => {
+      const { GPU_SOLUTION } = await import('/src/core/chapter6.js');
+      const { grid, app, view } = window.sparkloom;
+      for (const [x, y, c] of GPU_SOLUTION.sier) grid.set(x, y, { ...c });
+      app.markDirty();
+      view.skipFly?.();
+    });
+    await page.click('#ch-check');
+    await page.waitForTimeout(200);
+    career = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')));
+    check(!!career.done['shade-sier'], 'gpu: the fractal shader fills the screen and ships');
+    check(errors.length === 0, `gpu: no console errors ${errors.join(' ')}`);
+    await ctx.close();
+  }
+
   // Benchmark: a 200-gate board on a mid-range phone profile (Pixel 7, CPU slowed 4x)
   // holds at least 30fps while it runs, in both views. Views lower their resolution to get there.
   for (const mode of ['3d', '2d']) {

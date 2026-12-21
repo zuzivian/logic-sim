@@ -46,7 +46,7 @@ export function stripToIO(grid, title) {
 }
 
 export const PART_NAME = {
-  not: 'a NOT gate', and: 'an AND gate', or: 'an OR gate', xor: 'an XOR gate', nand: 'a NAND gate', reg: 'a register block', ram: 'a RAM block', rom: 'a ROM block', alu: 'an ALU block', mux: 'a mux block', const: 'a constant', nib: 'a nibble splitter',
+  not: 'a NOT gate', and: 'an AND gate', or: 'an OR gate', xor: 'an XOR gate', nand: 'a NAND gate', reg: 'a register block', ram: 'a RAM block', rom: 'a ROM block', alu: 'an ALU block', mux: 'a mux block', const: 'a constant', nib: 'a nibble splitter', chip: 'a chip', pin: 'a pin', screen: 'a screen',
   latch: 'the SR latch part', dff: 'the flip-flop part', delay: 'a delay', clock: 'a clock',
   source: 'a spring', bridge: 'a bridge', bus: 'a bus', join: 'a join', split: 'a split',
 };

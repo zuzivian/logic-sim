@@ -25,6 +25,32 @@ const CODE_GATE = { n: 'not', a: 'and', o: 'or', x: 'xor', k: 'nand', q: 'latch'
 export const romHex = (data) => Array.from({ length: RAM_WORDS }, (_, i) => ((Array.isArray(data) ? data[i] : 0) & 255).toString(16).padStart(2, '0')).join('');
 export const romBytes = (hex) => Array.from({ length: RAM_WORDS }, (_, i) => parseInt(String(hex).slice(i * 2, i * 2 + 2), 16) & 255 || 0);
 
+// Chips carry their whole design: base64url JSON of { id, name, depth,
+// stateful, cells: [[x, y, code]] }.
+const b64 = (s) => {
+  let bin = '';
+  for (const b of new TextEncoder().encode(s)) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+const unb64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (ch) => ch.charCodeAt(0)));
+export function encodeChip(ip) {
+  return b64(JSON.stringify({ id: ip.id, name: ip.name, depth: ip.depth, stateful: !!ip.stateful, cells: ip.cells.map(([x, y, c]) => [x, y, encodeCell(c)]) }));
+}
+export function decodeChip(text) {
+  try {
+    const raw = JSON.parse(unb64(text));
+    if (!raw || !Array.isArray(raw.cells)) return null;
+    const cells = raw.cells
+      .filter((e) => Array.isArray(e) && Number.isInteger(e[0]) && Number.isInteger(e[1]))
+      .slice(0, 4000)
+      .map(([x, y, code]) => [x, y, decodeCell(code)])
+      .filter(([, , c]) => c && c.type !== 'chip'); // one level of nesting
+    return { id: String(raw.id || '').slice(0, 64), name: String(raw.name || 'Chip').slice(0, 40), depth: clampInt(raw.depth ?? 8, 1, 64), stateful: !!raw.stateful, cells };
+  } catch {
+    return null;
+  }
+}
+
 export function encodeCell(c) {
   switch (c.type) {
     case 'trace': return 't';
@@ -43,6 +69,9 @@ export function encodeCell(c) {
     case 'label': return `L${c.align === 'center' ? 'c' : ''}:${c.text ?? ''}`;
     case 'reg': return `e${c.dir & 3}`;
     case 'alu': return `A${c.dir & 3}`;
+    case 'pin': return `I${{ front: 'f', back: 'b', left: 'l', right: 'r' }[c.side] || 'b'}${c.bus ? 'u' : ''}`;
+    case 'screen': return `V${c.dir & 3}`;
+    case 'chip': return `P${c.dir & 3}.${encodeChip(c.ip)}`;
     case 'nib': return `H${c.dir & 3}`;
     case 'mux': return `M${c.dir & 3}`;
     case 'const': return `K${clampInt(c.value ?? 0, 0, 255)}`;
@@ -78,6 +107,12 @@ export function decodeCell(code) {
     case 'c': return { type: 'clock', period: clampInt(rest || 8, PERIOD_MIN, PERIOD_MAX) };
     case 'e': return { type: 'reg', dir: dir() };
     case 'A': return { type: 'alu', dir: dir() };
+    case 'I': return { type: 'pin', side: { f: 'front', b: 'back', l: 'left', r: 'right' }[rest[0]] || 'back', bus: rest[1] === 'u' };
+    case 'V': return { type: 'screen', dir: dir() };
+    case 'P': {
+      const ip = decodeChip(rest.slice(2));
+      return ip ? { type: 'chip', dir: dir(), ip } : null;
+    }
     case 'H': return { type: 'nib', dir: dir() };
     case 'M': return { type: 'mux', dir: dir() };
     case 'K': return { type: 'const', value: clampInt(rest || 0, 0, 255) };

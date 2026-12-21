@@ -19,7 +19,7 @@
 // a change as a wave that travels from the driver outwards. This is visual
 // only: logically the whole net changes in the same tick.
 
-import { key, parseKey } from './grid.js';
+import { Grid, key, parseKey } from './grid.js';
 
 export const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]]; // E S W N
 export const opp = (d) => (d + 2) & 3;
@@ -217,6 +217,35 @@ export const TYPES = {
     },
     drive: (c, st, d) => (d === side(c, 'front') ? (st.q | 0) & 15 : ((st.q | 0) >> 4) & 15),
   },
+  // Pin: a chip's connection to the outside, used inside a design you package
+  // as a chip. An input pin (back, left or right) drives what arrives on that
+  // side of the chip; the output pin (front) reads what the chip sends out.
+  pin: {
+    ports: (c) => (c.side === 'front' ? (c.bus ? ALL_BUS_IN : ALL_IN) : c.bus ? ALL_BUS_OUT : ALL_OUT),
+    output: (c) => (c.v | 0) & (c.bus ? BUS_MASK : 1),
+    reader: (c) => c.side === 'front',
+  },
+  // Chip: a packaged IP block in one cell. Its ports come from the pins in its
+  // design. Each tick it runs its design for `depth` inner ticks and shows the
+  // result one tick later, like any part. A chip with no memory inside is
+  // compiled: each input combination is worked out once and remembered.
+  chip: {
+    ports: (c) => rel(c.dir, chipRoles(c)),
+    directional: true,
+    step: (c, ins, st) => chipStep(c, ins, st),
+  },
+  // Screen: a 16 x 16 framebuffer. Address bus at the back (x low nibble,
+  // y high nibble), pixel value (0-15) on the left bus, write enable on the
+  // right. While write is on, the pixel at the address takes the value.
+  screen: {
+    ports: (c) => rel(c.dir, { back: 'bin', left: 'bin', right: 'in' }),
+    directional: true,
+    step: (c, ins, st) => {
+      const fb = (st.fb ||= new Array(256).fill(0));
+      if (ins[side(c, 'right')]) fb[(ins[side(c, 'back')] | 0) & 255] = (ins[side(c, 'left')] | 0) & 15;
+      return 0;
+    },
+  },
   // Constant: drives its value onto buses on every side.
   const: { ports: () => ALL_BUS_OUT, output: (c) => clampInt(c.value ?? 0, 0, BUS_MASK) },
   // Bus multiplexer: the front shows the back bus while the select bit on the
@@ -241,6 +270,56 @@ export const TYPES = {
   },
 };
 
+// --- Chips (packaged IP blocks) -------------------------------------------
+// c.ip = { id, cells: [[x, y, cell]], depth, stateful } with cells already
+// decoded (serialize.js does that). Ports: one per side that has a pin.
+const CHIP_SIDES = ['front', 'right', 'back', 'left'];
+function chipRoles(c) {
+  const roles = {};
+  for (const [, , cell] of (c.ip && c.ip.cells) || []) {
+    if (cell.type !== 'pin' || !CHIP_SIDES.includes(cell.side)) continue;
+    roles[cell.side] = cell.side === 'front' ? (cell.bus ? 'bout' : 'out') : cell.bus ? 'bin' : 'in';
+  }
+  return roles;
+}
+const chipCache = new Map(); // ip id -> Map(inputs key -> output), for compiled chips
+export const chipStats = { compiled: 0, simulated: 0 };
+function chipStep(c, ins, st) {
+  const ip = c.ip;
+  if (!ip || !ip.cells) return 0;
+  const vals = ['back', 'left', 'right'].map((s) => ins[side(c, s)] | 0);
+  const key = vals.join(',');
+  if (!ip.stateful) {
+    let memo = chipCache.get(ip.id);
+    if (!memo) chipCache.set(ip.id, (memo = new Map()));
+    const hit = memo.get(key);
+    if (hit !== undefined) {
+      chipStats.compiled++;
+      return hit;
+    }
+  }
+  chipStats.simulated++;
+  if (!st.inner) {
+    const g = new Grid();
+    for (const [x, y, cell] of ip.cells) g.set(x, y, { ...cell });
+    st.inner = new Engine(g);
+    st.inner.build(0);
+    st.pins = {};
+    for (const [k, cell] of g.cells) if (cell.type === 'pin') st.pins[cell.side] = [k, cell];
+  }
+  const e = st.inner;
+  ['back', 'left', 'right'].forEach((s, i) => {
+    const p = st.pins[s];
+    if (p) p[1].v = vals[i];
+  });
+  e.settle(0);
+  for (let t = 0; t < (ip.depth | 0 || 8); t++) e.tick(0);
+  const outPin = st.pins.front;
+  const out = outPin ? e.comps.get(outPin[0]).value | 0 : 0;
+  if (!ip.stateful) chipCache.get(ip.id).set(key, out);
+  return out;
+}
+
 export function clampInt(v, lo, hi) {
   v = Math.round(Number(v));
   return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo;
@@ -263,7 +342,7 @@ export const RAM_WORDS = 16;
 // A ROM's contents: `data` is an array of 16 bytes.
 export const romWord = (c, a) => (Array.isArray(c.data) ? (c.data[a] | 0) & BUS_MASK : 0);
 // Per-part memory that snapshotState() carries.
-const STATE_FIELDS = ['out', 'q', 'prevClk', 'phase', 'buf', 'mem'];
+const STATE_FIELDS = ['out', 'q', 'prevClk', 'phase', 'buf', 'mem', 'fb'];
 
 // Node id for the side `d` of a wire cell. A bridge carries two independent
 // nets: east-west and north-south.
@@ -504,7 +583,8 @@ export class Engine {
     }
     for (const [k, st] of this.comps) {
       const c = cells.get(k);
-      if (!TYPES[c.type].reader) continue;
+      const R = TYPES[c.type].reader;
+      if (!R || (typeof R === 'function' && !R(c))) continue;
       let v = 0;
       let via = -1;
       let value = 0;
@@ -583,6 +663,8 @@ export class Engine {
         const v = s[f];
         if (f === 'buf') {
           if (Array.isArray(v)) st.buf = v.slice(0, DELAY_MAX).map((b) => (b ? 1 : 0));
+        } else if (f === 'fb') {
+          if (Array.isArray(v)) st.fb = Array.from({ length: 256 }, (_, i) => (Number.isInteger(v[i]) ? v[i] & 15 : 0));
         } else if (f === 'mem') {
           if (Array.isArray(v)) st.mem = Array.from({ length: RAM_WORDS }, (_, i) => (Number.isInteger(v[i]) ? v[i] & BUS_MASK : 0));
         } else if (Number.isInteger(v) && v >= 0 && v < 1 << BUS_BITS) {

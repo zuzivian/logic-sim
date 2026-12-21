@@ -10,7 +10,7 @@
 // The simulation engine is untouched; this only reads it, like the 2D view.
 import { DIRS, TYPES, nodeCell } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
-import { CELL, GATE_STYLE, PALETTE } from './view.js';
+import { CELL, GATE_STYLE, PALETTE, drawPanel } from './view.js';
 import { MOTES, drawGoalTag } from './fx.js';
 
 const ISO_PITCH = Math.atan(1 / Math.SQRT2); // 35.26°, true isometric
@@ -50,6 +50,9 @@ const ACCENT = Object.fromEntries(Object.entries(GATE_STYLE).map(([k, s]) => [k,
 const ICONS = ['NOT', 'AND', 'OR', 'XOR', 'DLY', 'SR', 'J', 'S', 'DFF', 'CLK', 'NAND', 'REG', 'RAM', 'ROM', 'ALU', 'MUX'];
 const ICON_OF = { not: 0, and: 1, or: 2, xor: 3, delay: 4, latch: 5, join: 6, split: 7, dff: 8, clock: 9, nand: 10, reg: 11, ram: 12, rom: 13, alu: 14, mux: 15 };
 ICON_OF.nib = 32; // past the hex digits
+ICON_OF.chip = 33;
+ICON_OF.pin = 34;
+ICON_OF.screen = 35;
 const DIGIT0 = 16;
 const SEGMENTS = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f, 0x77, 0x7c, 0x39, 0x5e, 0x79, 0x71];
 
@@ -277,6 +280,9 @@ export class View3D {
     for (let i = 0; i < 16; i++) seg(((DIGIT0 + i) % 8) * T, Math.floor((DIGIT0 + i) / 8) * T, i);
     g.font = '800 24px ui-sans-serif, system-ui, sans-serif';
     g.fillText('NIB', 0 * T + T / 2, 4 * T + T / 2 + 1);
+    g.fillText('IC', 1 * T + T / 2, 4 * T + T / 2 + 1);
+    g.fillText('PIN', 2 * T + T / 2, 4 * T + T / 2 + 1);
+    g.fillText('SCR', 3 * T + T / 2, 4 * T + T / 2 + 1);
     return cv;
   }
 
@@ -721,6 +727,14 @@ export class View3D {
         ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
       }
       ctx.globalCompositeOperation = 'source-over';
+    }
+    for (const [k, c] of this.engine.grid.cells) {
+      if (c.type !== 'screen') continue;
+      const [x, y] = parseKey(k);
+      if (!visible(x, y)) continue;
+      const st = this.engine.comps.get(k);
+      const [sx, sy] = this.project(x + 0.5, 0.9, y + 0.5);
+      drawPanel(ctx, sx, sy, cs * 4, st && st.fb);
     }
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

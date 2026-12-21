@@ -94,7 +94,7 @@ test('chapter 2 has 10 levels after chapter 1, each with a brief, hint and lesso
   assert.equal(CH2.length, 10);
   assert.equal(CH2[0].number, 16);
   assert.equal(CH2.at(-1).number, 25);
-  assert.deepEqual(CHAPTERS.map((c) => c.n), [1, 2, 3, 4, 5]);
+  assert.deepEqual(CHAPTERS.map((c) => c.n), [1, 2, 3, 4, 5, 6]);
   for (const l of CH2) assert.ok(l.brief && l.hint && l.learned && l.name, l.id);
 });
 

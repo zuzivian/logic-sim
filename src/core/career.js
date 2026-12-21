@@ -40,10 +40,11 @@ export const SHOP = [
   { id: 'crossings', name: 'Bus crossings', desc: 'A bus bridge (two buses cross) and a crossover (a trace crosses a bus): room to route a whole CPU.', parts: ['busbridge', 'xover'], cost: 1800, requires: 'bus' },
   { id: 'alu', name: 'ALU, Constant and Mux', desc: 'An 8-bit ALU (pass, add, subtract, and), constant drivers, bus multiplexers and a nibble splitter: the CPU kit.', parts: ['alu', 'const', 'mux', 'nib'], cost: 2600, requires: 'registers' },
   { id: 'ram', name: 'RAM blocks', desc: '16 words of read/write memory with the address decoder built in.', parts: ['ram'], cost: 2200, requires: 'registers' },
+  { id: 'chips', name: 'Chip packaging', desc: 'Pins, and the Chip tool: a saved design with pins becomes one block, simulated as a unit. Also the 16 × 16 screen.', parts: ['pin', 'screen', 'chip'], cost: 3200, requires: 'ip' },
   { id: 'ip', name: 'IP library', desc: 'Save any design as a reusable IP block and stamp it into later chips.', ip: true, cost: 600 },
   { id: 'node-45', name: 'SL-45 process', desc: 'Half the fab cost per block, 25% more room per die, and the memory and timing customers.', node: 1, cost: 800 },
   { id: 'node-16', name: 'SL-16 process', desc: 'Fab cost down again, 50% more room per die, and the memory-block customers.', node: 2, cost: 3500, requires: 'node-45' },
-  { id: 'node-7', name: 'SL-7 process', desc: 'The leading edge: fab cost of $1 a block and twice the room.', node: 3, cost: 8000, requires: 'node-16' },
+  { id: 'node-7', name: 'SL-7 process', desc: 'The leading edge: fab cost of $1 a block, twice the room, and the graphics customers.', node: 3, cost: 8000, requires: 'node-16' },
 ];
 
 export const CUSTOMERS = {
@@ -55,6 +56,7 @@ export const CUSTOMERS = {
   kestrel: { name: 'Kestrel Instruments', tag: 'lab gear and meters', color: '#7fe0ff' },
   ferrous: { name: 'Ferrous Motors', tag: 'dashboards and controllers', color: '#f2c46d' },
   orbit: { name: 'Orbit Arcade', tag: 'handheld game consoles', color: '#9be37a' },
+  prism: { name: 'Prism Pixelworks', tag: 'graphics boards', color: '#ff9d5c' },
 };
 
 // One contract per campaign level: who orders it, what it needs from the
@@ -93,6 +95,9 @@ const ORDERS = {
   pc4: ['ferrous', ['registers', 'alu'], 'Program counter'],
   decoder: ['kestrel', ['rom'], 'LM-8 instruction decoder'],
   datapath: ['quill', ['registers', 'alu'], 'Accumulator datapath'],
+  lanes4: ['prism', ['chips', 'ip', 'registers', 'alu', 'bus'], 'Four-lane SIMD array'],
+  'shade-and': ['prism', ['alu', 'bus'], 'Bit-pattern shader'],
+  'shade-sier': ['prism', ['alu', 'rom', 'bus'], 'Fractal shader'],
   cpu8: ['orbit', ['registers', 'alu', 'rom', 'ram', 'bus', 'crossings', 'bridge', 'die-l'], 'LM-8 game console CPU'],
 };
 
@@ -105,7 +110,7 @@ export const NAND_BUILDS = ['not', 'and', 'or', 'xor'];
 const POWER = {
   not: 2, and: 1, or: 1, 'xor-build': 6, 'half-adder': 3, 'full-adder': 12, 'latch-build': 20, edge: 2, register: 6,
   'show-number': 52, echo: 9, 'toggle-ff': 4, presses: 7, shift: 12, slots: 14, hold: 16, reverse: 78,
-  lut: 41, 'bus-reg': 8, ram16: 49, fifo2: 18, pc4: 37, decoder: 51, datapath: 44, cpu8: 1228,
+  lut: 41, 'bus-reg': 8, ram16: 49, fifo2: 18, pc4: 37, decoder: 51, datapath: 44, cpu8: 1228, lanes4: 62, 'shade-and': 1452, 'shade-sier': 1533,
 };
 
 export const basePay = (n) => Math.round((100 * 1.15 ** (n - 1)) / 10) * 10;
@@ -113,7 +118,9 @@ export const basePay = (n) => Math.round((100 * 1.15 ** (n - 1)) / 10) * 10;
 export const CONTRACTS = LEVELS.map((l) => {
   const [customer, orderNeeds, order] = ORDERS[l.id];
   // chapter 2 customers want the finer process
-  const needs = l.chapter === 2 ? [...orderNeeds, 'node-45'] : l.chapter >= 3 ? [...orderNeeds, 'node-16'] : orderNeeds;
+  // memory, CPU and GPU customers want ever finer processes
+  const node = l.chapter === 2 ? 'node-45' : l.chapter >= 6 ? 'node-7' : l.chapter >= 3 ? 'node-16' : null;
+  const needs = node ? [...orderNeeds, node] : orderNeeds;
   const base = basePay(l.number);
   const bonus = Math.round(base * 0.25 / 10) * 10;
   const targets = { area: l.par.gates };
