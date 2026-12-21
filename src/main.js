@@ -3,6 +3,7 @@ import { Engine, TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, BUS_BITS, clampInt } 
 import { EXAMPLES } from './core/examples.js';
 import { boardToData, dataToBoard, packBoard, unpackBoard } from './core/serialize.js';
 import { View } from './ui/view.js';
+import { View3D, webgl2Available } from './ui/view3d.js';
 import { Input } from './ui/input.js';
 import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
@@ -30,7 +31,13 @@ const editable = (type) => !!(TYPES[type] && (TYPES[type].directional || SETTING
 const grid = new Grid();
 const engine = new Engine(grid);
 const canvas = document.getElementById('board');
-const view = new View(canvas, engine);
+const glCanvas = document.getElementById('board3d');
+// Two views of one engine: the voxel world (default where WebGL2 works) and
+// the flat 2D board (accessibility / low-power fallback). Same input, same sim.
+const view2d = new View(canvas, engine);
+let view3d = null;
+let view = view2d;
+const VIEW_KEY = 'sparkloom.view.v1';
 
 const app = {
   tool: 'hand',
@@ -333,7 +340,43 @@ const app = {
   },
 };
 
-new Input(canvas, view, app);
+const input = new Input(canvas, view, app);
+
+function setViewMode(mode, { save = true } = {}) {
+  if (mode === '3d' && !view3d) {
+    try {
+      view3d = new View3D(glCanvas, canvas, engine);
+    } catch {
+      mode = '2d'; // no WebGL2 here: stay flat
+    }
+  }
+  const next = mode === '3d' ? view3d : view2d;
+  if (next !== view) {
+    for (const k of ['hover', 'tool', 'ghost', 'selected']) next[k] = view[k];
+    view = next;
+    input.view = view;
+  }
+  // A context switch on the shared canvas: the 2D view needs a fresh size.
+  glCanvas.hidden = mode !== '3d';
+  document.body.dataset.view = mode;
+  const btn = document.getElementById('view-toggle');
+  btn.setAttribute('aria-pressed', String(mode === '3d'));
+  btn.querySelector('.label').textContent = mode === '3d' ? '2D' : '3D';
+  btn.title = mode === '3d' ? 'Switch to the flat 2D board (V)' : 'Switch to the 3D block world (V)';
+  view.resize();
+  app.fit();
+  if (save) {
+    try {
+      localStorage.setItem(VIEW_KEY, mode);
+    } catch {
+      /* fine */
+    }
+  }
+}
+document.getElementById('view-toggle').addEventListener('click', () => setViewMode(view === view3d ? '2d' : '3d'));
+document.getElementById('cam-left').addEventListener('click', () => view.snapIso?.(-1));
+document.getElementById('cam-right').addEventListener('click', () => view.snapIso?.(1));
+document.getElementById('cam-top').addEventListener('click', () => view.topDown?.());
 
 // Toolbar wiring.
 for (const b of document.querySelectorAll('[data-tool]')) {
@@ -817,6 +860,8 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (k === 'm') return home.show();
+  if (k === 'v') return setViewMode(view === view3d ? '2d' : '3d');
+  if (k === 'q' && view.snapIso) return view.snapIso(e.shiftKey ? 1 : -1);
   if (k === ' ') {
     e.preventDefault();
     app.setPlaying(!app.playing);
@@ -845,6 +890,15 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('resize', () => view.resize());
+{
+  let saved = null;
+  try {
+    saved = localStorage.getItem(VIEW_KEY);
+  } catch {
+    /* default */
+  }
+  setViewMode(saved || (webgl2Available() ? '3d' : '2d'), { save: false });
+}
 // Keep running state (counts, latches) when the tab goes away.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') storage.autosave(app.fullData());
@@ -928,7 +982,7 @@ const tour = new Tour(app, document.getElementById('tour'), {
     if (grid.cells.size) clearBoard(); // undoable: Ctrl/⌘+Z brings the old board back
     app.setTool('switch');
     app.fit();
-    view.zoomAt(view.ox, view.oy, 1.6); // big cells for a first try
+    view.zoomAt(...view.cellCenter(0, 0), 1.6); // big cells for a first try
   },
   level1: () => {
     app.loadChallenge('wire');
@@ -947,7 +1001,12 @@ boot().then(() => {
 requestAnimationFrame(frame);
 
 // Exposed for debugging and automated screenshots.
-window.sparkloom = { app, grid, engine, view, tour };
+window.sparkloom = {
+  app, grid, engine, tour, setViewMode,
+  get view() {
+    return view;
+  },
+};
 
 // Offline support: cache the app so it opens with no network (see sw.js).
 if ('serviceWorker' in navigator) {
