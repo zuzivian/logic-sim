@@ -3,6 +3,7 @@
 // sparks that drift along live traces so current visibly "flows".
 import { DIRS, TYPES, nodeCell } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
+import { MOTES, drawGoalTag } from './fx.js';
 
 export const CELL = 32; // world units per cell at zoom 1
 
@@ -335,6 +336,48 @@ export class View {
 
     this.drawSelection();
     this.drawHover(now, windowMs);
+    this.drawMoments(now);
+  }
+
+  // Goal tags when a level opens, and the solve burst (see fx.js).
+  drawMoments(now) {
+    const m = this.moments;
+    if (!m) return;
+    const { ctx } = this;
+    const cs = this.cs;
+    const bt = m.burstT(now);
+    if (bt !== null) {
+      for (const [gx, gy] of m.burstGoals) {
+        const [cx, cy] = this.cellCenter(gx, gy);
+        // the goal lamps light up for the moment
+        const glow = 1 - Math.max(0, bt - 1) / 0.6;
+        const g = ctx.createRadialGradient(cx, cy, cs * 0.1, cx, cy, cs);
+        g.addColorStop(0, `rgba(255, 213, 107, ${0.85 * glow})`);
+        g.addColorStop(1, 'rgba(255, 213, 107, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(cx - cs, cy - cs, cs * 2, cs * 2);
+        ctx.beginPath();
+        ctx.arc(cx, cy, cs * (0.4 + bt * 1.8), 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255, 213, 107, ${0.7 * (1 - bt / 1.6)})`;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        if (this.reducedMotion) continue;
+        for (const [, , , vx, vy, vz, mint] of MOTES) {
+          const px = cx + vx * bt * cs * 0.9, py = cy + vz * bt * cs * 0.9 - (vy * bt - 4.9 * bt * bt) * cs * 0.3;
+          ctx.fillStyle = mint ? PALETTE.spring : PALETTE.traceOn;
+          const r = cs * (0.07 * (1 - bt / 1.6) + 0.02);
+          ctx.fillRect(px - r, py - r, r * 2, r * 2);
+        }
+      }
+    }
+    const a = m.tagAlpha(now);
+    if (a > 0) {
+      const bob = this.reducedMotion ? 0 : Math.sin(now / 260) * 3;
+      for (const [gx, gy] of m.goals) {
+        const [cx, cy] = this.cellCenter(gx, gy);
+        drawGoalTag(ctx, cx, cy - cs * 0.45 + bob, a, Math.min(1.3, Math.max(0.8, cs / 40)));
+      }
+    }
   }
 
   drawSelection() {
@@ -699,6 +742,20 @@ export class View {
       ctx.stroke();
     }
     ctx.restore();
+    if (tool === 'ip' && this.stamp) {
+      // an IP block: its whole footprint, see-through
+      for (const [dx, dy, c] of this.stamp) {
+        const gx = sx + dx * cs, gy = sy + dy * cs;
+        if (c.type === 'trace' || c.type === 'bus' || c.type === 'bridge') {
+          ctx.save();
+          ctx.globalAlpha = 0.45;
+          ctx.fillStyle = c.type === 'bus' ? PALETTE.busOn : PALETTE.traceOn;
+          ctx.fillRect(gx + cs * 0.38, gy + cs * 0.38, cs * 0.24, cs * 0.24);
+          ctx.restore();
+        } else this.drawComponent(c, null, x + dx, y + dy, gx, gy, cs, now, windowMs, 0.45);
+      }
+      return;
+    }
     if (!cell && tool !== 'hand' && tool !== 'erase') {
       if (tool === 'trace' || tool === 'bridge' || tool === 'bus') {
         ctx.save();

@@ -137,6 +137,42 @@ drawn in code). The home screen is HQ. It shows your founder and money, a
   code (`SLC1.…`), and pasting a code there moves a company between browsers.
   There are no accounts, no real money and no ads.
 
+### Process nodes and IP blocks
+
+- **Process nodes** (SL-90 → SL-45 → SL-16 → SL-7, all made-up names) are the big
+  tier above the shop.
+  - **Fab cost**: each first production run is billed per block, capped at a
+    quarter of the fee. SL-90 charges $8 a block, and each shrink lowers that
+    ($4, $2, $1).
+  - **More room**: each shrink also scales every die up, by 25%, 50% and then
+    100%.
+  - **New customers**: the chapter 2 customers (memory and timing) only order
+    from SL-45 or finer.
+  - **Celebration**: moving to a new node shows your founder in a small
+    celebration.
+- **IP blocks** (the IP library in the shop) are the depth mechanic.
+  - **Saving**: Board → Save this board as an IP block saves the board's parts
+    and traces, without the customer's toggles, lamps and labels. The library
+    holds 8 blocks.
+  - **Stamping**: the **IP** tool picks a block and shows its whole footprint
+    as a ghost in both views. Clicking stamps it, with its top-left corner on
+    the clicked cell. On a contract the stamp respects your unlocks and the
+    die.
+  - **Simulation**: stamped blocks are ordinary cells, so the engine simulates
+    them as usual.
+
+### Level intros and the solve moment
+
+Opening a level shows a banner with its name and brief, and floating **GOAL**
+tags over the lamps it wants lit. In 3D the camera starts close on those lamps
+at a low angle, holds for a beat, then glides out to the whole board. Touching
+the board or scrolling skips it. Shipping a contract (or solving any level) lights the goal lamps, throws
+a spray of motes from them with a ring of light across the ground, and shows
+your stars against par. A short synthesised chime plays too, but sound is
+**off** until you turn it on under More → Sound. Under
+`prefers-reduced-motion` there's no flyover and no motes. The shared state lives
+in `src/ui/fx.js`, and both views draw it.
+
 ## Undo, tour and challenges
 
 - **Undo / redo**: Ctrl/⌘+Z, and Shift+Ctrl/⌘+Z or Ctrl+Y to redo. There are
@@ -427,6 +463,7 @@ src/ui/tour.js       first-run intro
 sw.js                offline service worker (npm run sw keeps it current)
 src/ui/view.js       2D canvas renderer (fallback view)
 src/ui/view3d.js     3D voxel renderer (WebGL2, instanced)
+src/ui/fx.js         level intros, goal tags, solve burst, optional chime
 src/ui/input.js      pointer / wheel / touch
 test/engine.test.js  propagation, OR-ing, tick ordering, determinism
 test/gates.test.js   truth tables, facing, delay, clock, bridge, feedback loops

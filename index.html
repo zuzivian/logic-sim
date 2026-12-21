@@ -155,6 +155,10 @@
         <span class="label">Display</span><kbd>7</kbd>
       </button>
       <hr>
+      <button data-tool="ip" title="IP block: stamp one of your saved designs (needs the IP library)">
+        <span class="glyph ip">IP</span>
+        <span class="label">IP</span>
+      </button>
       <button data-tool="label" title="Label: tap to write a note on the board (K)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M12 6v13M9 19h6"/></svg>
         <span class="label">Label</span><kbd>K</kbd>
@@ -202,6 +206,11 @@
       </div>
     </section>
     <div id="milestone" class="milestone" role="status" hidden><canvas class="lb-avatar" width="56" height="56" aria-hidden="true"></canvas><span class="ms-text"></span></div>
+    <div id="level-banner" class="level-banner" hidden aria-live="polite">
+      <span class="lb-kicker"></span>
+      <b class="lb-title"></b>
+      <span class="lb-text"></span>
+    </div>
     <div id="toast" class="toast" role="status" hidden></div>
     <p class="hint only2d">Drag to draw · <kbd>R</kbd> rotate · Right-drag or Hand to pan · Wheel or pinch to zoom · <kbd>F</kbd> fit</p>
     <p class="hint only3d">Click to place · Right-drag pans · Alt-drag or middle-drag orbits · <kbd>Q</kbd> turn · <kbd>V</kbd> 2D · <kbd>F</kbd> fit</p>
@@ -247,6 +256,7 @@
           <button id="go-maker" type="button"><b>Level maker</b><span>Turn a board into a level for a friend</span></button>
           <button id="save-code" type="button"><b>Save code</b><span>Copy or paste a code to move your company</span></button>
           <button id="replay-intro" type="button"><b>Replay the intro</b><span>The one-minute AND-gate walkthrough</span></button>
+          <button id="sound-toggle" type="button" aria-pressed="false"><b>Sound: off</b><span>A chime when you solve a level</span></button>
         </div>
         <p class="note">Your company is kept in this browser only. No accounts, no real money, no ads. Every company in Sparkloom is made up.</p>
       </nav>
@@ -292,10 +302,24 @@
       <section>
         <h3>Make a level</h3>
         <button id="make-level" type="button" class="wide">Make a level from this board…</button>
+        <button id="save-ip" type="button" class="wide">Save this board as an IP block…</button>
         <p class="note">Build a working solution with toggles and lamps, then turn it into a level anyone can play from a link.</p>
       </section>
       <section class="dlg-foot">
         <button id="clear" type="button" class="danger">Clear board</button>
+      </section>
+    </form>
+  </dialog>
+
+  <dialog id="ip-dialog" aria-labelledby="ip-title">
+    <form method="dialog" class="dlg">
+      <header class="dlg-head">
+        <h2 id="ip-title">IP blocks</h2>
+        <button value="close" aria-label="Close">✕</button>
+      </header>
+      <section>
+        <ul id="ip-list" class="saves"></ul>
+        <p class="note">Pick a block, then click the board to stamp it (its top-left corner goes where you click). Save new blocks from Board → Save this board as an IP block.</p>
       </section>
     </form>
   </dialog>

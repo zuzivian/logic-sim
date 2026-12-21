@@ -194,7 +194,7 @@ async function touch(page, cdp, frames) {
     });
     check(scroll <= 0, `hq (${vp.name}): no sideways scroll`);
     await page.click('[data-buy="gates"]');
-    check((await page.textContent('#money')) === '$50', `hq (${vp.name}): buying the gate library costs $300`);
+    check((await page.textContent('#money')) === '$100', `hq (${vp.name}): buying the gate library costs $250`);
     await page.click('#continue');
     await page.waitForTimeout(200);
     const at = await page.evaluate(() => ({
@@ -215,6 +215,7 @@ async function touch(page, cdp, frames) {
     const { ctx, page, errors } = await open(browser, base, VIEWPORTS[0].opts);
     await page.click('#home-btn');
     await page.click('#contracts .card >> nth=0'); // Signal pass-through
+    await page.evaluate(() => window.sparkloom.view.skipFly?.()); // land the intro flyover first
     await page.click('[data-tool="trace"]');
     for (let x = 1; x <= 11; x++) {
       const [px, py] = await cellPos(page, x, 0);
@@ -352,6 +353,105 @@ async function touch(page, cdp, frames) {
     await p2.waitForTimeout(400);
     check((await p2.evaluate(() => document.body.dataset.view)) === '2d' && errs2.length === 0, 'views: without WebGL2 the 2D board is used');
     await nogl.close();
+  }
+
+  // 3D campaign polish: a level opens with a banner, goal tags and a flyover
+  // that ends on the fitted view; solving it bursts and shows the stars.
+  {
+    const ctx = await browser.newContext(VIEWPORTS[0].opts);
+    await ctx.addInitScript(SEED);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(base);
+    await page.waitForTimeout(400);
+    await page.click('#contracts .card >> nth=2'); // level 3, AND
+    await page.waitForTimeout(150);
+    const intro = await page.evaluate(() => ({
+      banner: document.querySelector('#level-banner .lb-title').textContent,
+      flying: !!window.sparkloom.view.fly,
+      goals: window.sparkloom.view.moments.goals.length,
+    }));
+    check(intro.banner === 'Two-key safety interlock' && intro.flying && intro.goals === 1, `polish: level intro banner, flyover and goal tag (${JSON.stringify(intro)})`);
+    await page.waitForTimeout(3000);
+    const after = await page.evaluate(() => ({ fly: window.sparkloom.view.fly, zoom: window.sparkloom.view.zoom }));
+    check(!after.fly, `polish: flyover lands on the board (zoom ${after.zoom.toFixed(2)})`);
+    await page.evaluate(() => {
+      const { grid, app } = window.sparkloom;
+      const T = { type: 'trace' };
+      for (let x = 1; x <= 5; x++) grid.set(x, 0, { ...T });
+      grid.set(6, 0, { type: 'and', dir: 0 });
+      for (let x = 7; x <= 11; x++) grid.set(x, 0, { ...T });
+      for (let x = 1; x <= 6; x++) grid.set(x, 4, { ...T });
+      for (let y = 1; y <= 3; y++) grid.set(6, y, { ...T });
+      app.markDirty();
+    });
+    await page.click('#ch-check');
+    await page.waitForTimeout(100);
+    const solved = await page.evaluate(() => ({
+      kicker: document.querySelector('#level-banner .lb-kicker').textContent,
+      stars: document.querySelector('#level-banner .lb-title').textContent,
+      burst: performance.now() - window.sparkloom.view.moments.burstAt < 1000,
+      sound: localStorage.getItem('sparkloom.sound.v1'),
+    }));
+    check(solved.kicker === 'Shipped' && solved.stars === '★★★' && solved.burst, `polish: solve moment with stars (${solved.stars})`);
+    check(solved.sound === null, 'polish: sound is off by default');
+    await page.click('#home-btn');
+    await page.click('#sound-toggle');
+    check((await page.evaluate(() => localStorage.getItem('sparkloom.sound.v1'))) === '1', 'polish: the sound toggle turns the chime on');
+    check(errors.length === 0, `polish: no console errors ${errors.join(' ')}`);
+    await ctx.close();
+    // Reduced motion: no flyover.
+    const calm = await browser.newContext({ ...VIEWPORTS[0].opts, reducedMotion: 'reduce' });
+    await calm.addInitScript(SEED);
+    const p2 = await calm.newPage();
+    await p2.goto(base);
+    await p2.waitForTimeout(400);
+    await p2.click('#contracts .card >> nth=2');
+    await p2.waitForTimeout(100);
+    check(!(await p2.evaluate(() => window.sparkloom.view.fly)), 'polish: reduced motion skips the flyover');
+    await calm.close();
+  }
+
+  // Process nodes and IP blocks: save a design, stamp it back in.
+  {
+    const ctx = await browser.newContext(VIEWPORTS[0].opts);
+    await ctx.addInitScript(() => {
+      localStorage.setItem('sparkloom.tour.v1', '1');
+      if (!localStorage.getItem('sparkloom.career.v1')) {
+        localStorage.setItem('sparkloom.career.v1', JSON.stringify({ company: 'Test Foundry', founder: 'Robin', money: 5000, owned: ['ip'], done: {} }));
+      }
+    });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? 'Inverter pair' : undefined));
+    await page.goto(base);
+    await page.waitForTimeout(400);
+    await page.click('[data-buy="node-45"]');
+    check(/SL-45/.test(await page.textContent('#hq-stats')) && (await page.isVisible('#milestone')), 'node: buying SL-45 moves the fab, with a celebration');
+    await page.click('#go-sandbox');
+    await page.evaluate(() => {
+      const { grid, app } = window.sparkloom;
+      grid.clear();
+      grid.set(0, 0, { type: 'trace' });
+      grid.set(1, 0, { type: 'nand', dir: 0 });
+      grid.set(2, 0, { type: 'nand', dir: 0 });
+      app.markDirty();
+    });
+    await page.click('#board-btn');
+    await page.click('#save-ip');
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')).ip);
+    check(saved.length === 1 && saved[0].name === 'Inverter pair' && saved[0].cells.length === 3, 'ip: a board saves as an IP block');
+    await page.keyboard.press('Escape');
+    await page.click('[data-tool="ip"]');
+    await page.click('#ip-list button.primary');
+    const [px, py] = await cellPos(page, 0, 4);
+    await page.mouse.click(px, py);
+    const stamped = await page.evaluate(() => ['0,4', '1,4', '2,4'].map((k) => (window.sparkloom.grid.cells.get(k) || {}).type).join());
+    check(stamped === 'trace,nand,nand', `ip: the block stamps into the board (${stamped})`);
+    check(errors.length === 0, `ip: no console errors ${errors.join(' ')}`);
+    await ctx.close();
   }
 
   // Benchmark: a 200-gate board on a mid-range phone profile (Pixel 7, CPU slowed 4x)
