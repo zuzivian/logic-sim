@@ -16,7 +16,7 @@
       <span>Sparkloom</span>
     </div>
 
-    <div class="sim history" role="group" aria-label="History">
+    <div class="sim history" role="group" aria-label="History" data-reveal="undo">
       <button id="undo" title="Undo (Ctrl/⌘+Z)" aria-label="Undo" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7H4V2"/><path d="M4.5 7.5A8 8 0 1 1 5 17"/></svg>
       </button>
@@ -25,7 +25,7 @@
       </button>
     </div>
 
-    <div class="sim" role="group" aria-label="Simulation">
+    <div class="sim" role="group" aria-label="Simulation" data-reveal="speed">
       <button id="play" aria-pressed="true" title="Pause (Space)">
         <svg viewBox="0 0 24 24" aria-hidden="true" class="i-pause"><path d="M8 5v14M16 5v14"/></svg>
         <svg viewBox="0 0 24 24" aria-hidden="true" class="i-play"><path d="M7 4.5v15l12-7.5z" class="fill"/></svg>
@@ -55,18 +55,19 @@
     </div>
 
     <div class="board-actions">
-      <button id="home-btn" title="Campaign map (M)" aria-label="Campaign map">
+      <span id="hud-money" class="hud-money" data-reveal="money" aria-label="Money"><svg viewBox="0 0 24 24" aria-hidden="true" class="coin-i"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1 1-1.6 2.5-1.6s2.5.6 2.5 1.6-1 1.5-2.5 1.9-2.5.9-2.5 1.9 1 1.7 2.5 1.7 2.5-.6 2.5-1.6"/></svg><b>0</b></span>
+      <button id="home-btn" title="HQ (M)" aria-label="HQ">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5l5.5-2.5 6 2.5 5.5-2.5v13.5l-5.5 2.5-6-2.5-5.5 2.5z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
-        <span class="label">Map</span>
+        <span class="label">HQ</span>
       </button>
-      <button id="board-btn" title="Examples, saved boards, clear" aria-haspopup="dialog">
+      <button id="board-btn" title="Examples, saved boards, clear" aria-haspopup="dialog" data-reveal="sandbox">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 9h17M9 9v11"/></svg>
         <span class="label">Board</span>
       </button>
-      <button id="help" title="Replay the intro" aria-label="Replay the intro">
+      <button id="help" title="Replay the intro" aria-label="Replay the intro" data-reveal="sandbox">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><circle cx="12" cy="17.3" r=".6" class="fill"/></svg>
       </button>
-      <button id="share" title="Copy a link to this board">
+      <button id="share" title="Copy a link to this board" data-reveal="share">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>
         <span class="label">Share</span>
       </button>
@@ -215,7 +216,7 @@
   <main id="stage">
     <canvas id="board3d" aria-hidden="true" hidden></canvas>
     <canvas id="board" aria-label="Circuit board. Use the toolbar to pick a tool."></canvas>
-    <div class="cam" role="group" aria-label="View">
+    <div class="cam" role="group" aria-label="View" data-reveal="views">
       <button id="cam-left" class="only3d" title="Turn the camera left (Q)" aria-label="Turn left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.05-4.95M5 4v4h4"/></svg></button>
       <button id="cam-top" class="only3d" title="Top-down / isometric" aria-label="Top-down or isometric"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5-8 4.5-8-4.5z"/><path d="M4 12l8 4.5 8-4.5M4 16.5l8 4.5 8-4.5"/></svg></button>
       <button id="cam-right" class="only3d" title="Turn the camera right (Shift+Q)" aria-label="Turn right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4v4h-4"/></svg></button>
@@ -225,15 +226,20 @@
       <div id="readout" class="readout" hidden aria-live="polite"></div>
       <section id="challenge" class="challenge" hidden aria-live="polite">
         <h2 class="ch-name"></h2>
-        <p class="ch-brief"></p>
-        <table class="ch-table" hidden></table>
-        <details class="ch-hint"><summary>Hint</summary><p></p></details>
+        <canvas class="ch-demo" width="150" height="50" aria-hidden="true"></canvas>
+        <div class="ch-terms" aria-label="Pay and bonus targets"></div>
         <div class="ch-actions">
           <button id="ch-check" class="primary" type="button">Check</button>
+          <button id="ch-more" type="button" class="icon-btn" aria-label="Details and hint" aria-expanded="false">?</button>
           <span class="ch-summary"></span>
           <button id="ch-next" type="button" hidden>Next →</button>
         </div>
-        <p class="ch-learned" hidden></p>
+        <div class="ch-moretext" hidden>
+          <p class="ch-brief"></p>
+          <table class="ch-table" hidden></table>
+          <details class="ch-hint"><summary>Hint</summary><p></p></details>
+          <p class="ch-learned" hidden></p>
+        </div>
         <p class="ch-live" hidden></p>
         <ul class="ch-details"></ul>
       </section>
@@ -256,8 +262,8 @@
       <span class="lb-text"></span>
     </div>
     <div id="toast" class="toast" role="status" hidden></div>
-    <p class="hint only2d">Drag to draw · <kbd>R</kbd> rotate · Right-drag or Hand to pan · Wheel or pinch to zoom · <kbd>F</kbd> fit</p>
-    <p class="hint only3d">Click to place · Right-drag pans · Alt-drag or middle-drag orbits · <kbd>Q</kbd> turn · <kbd>V</kbd> 2D · <kbd>F</kbd> fit</p>
+    <p class="hint only2d" data-reveal="views">Drag to draw · <kbd>R</kbd> rotate · Right-drag or Hand to pan · Wheel or pinch to zoom · <kbd>F</kbd> fit</p>
+    <p class="hint only3d" data-reveal="views">Click to place · Right-drag pans · Alt-drag or middle-drag orbits · <kbd>Q</kbd> turn · <kbd>V</kbd> 2D · <kbd>F</kbd> fit</p>
   </main>
   </div>
 
@@ -268,41 +274,47 @@
           <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 16h10V8h12" /><circle cx="24" cy="22" r="4" /></svg>
           <h1 id="home-title">Sparkloom</h1>
         </div>
-        <span id="money" class="money" aria-label="Money"></span>
+        <span id="money" class="money" aria-label="Money" data-reveal="money"><svg viewBox="0 0 24 24" aria-hidden="true" class="coin-i"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5c0-1 1-1.6 2.5-1.6s2.5.6 2.5 1.6-1 1.5-2.5 1.9-2.5.9-2.5 1.9 1 1.7 2.5 1.7 2.5-.6 2.5-1.6"/></svg><b>0</b></span>
       </header>
       <section class="hq" aria-label="Your company">
         <canvas id="hq-avatar" class="avatar" width="72" height="72" aria-hidden="true"></canvas>
         <div class="hq-text">
           <b id="hq-company"></b>
-          <span id="hq-founder"></span>
-          <span id="hq-stats" class="muted"></span>
+          <span id="hq-founder" class="muted"></span>
         </div>
-        <button id="edit-founder" type="button">Edit</button>
+        <button id="edit-founder" type="button" class="icon-btn" aria-label="Edit your company"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></button>
       </section>
       <button id="continue" type="button" class="continue primary">
-        <span class="c-kicker"></span>
-        <span class="c-title"></span>
+        <canvas class="c-demo" width="160" height="56" aria-hidden="true"></canvas>
+        <span class="c-text">
+          <span class="c-kicker"></span>
+          <span class="c-title"></span>
+          <span class="c-pay"></span>
+        </span>
+        <svg class="c-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l8 7-8 7z"/></svg>
       </button>
-      <section class="board-sec" aria-labelledby="contracts-title">
-        <h2 id="contracts-title">Contract board <span id="contracts-count"></span></h2>
-        <div id="contracts" class="contracts"></div>
+      <section class="board-sec" aria-label="More contracts" id="more-contracts">
+        <div id="contracts" class="contracts strip"></div>
       </section>
-      <section class="board-sec" aria-labelledby="shop-title">
-        <h2 id="shop-title">Tech shop</h2>
-        <div id="shop" class="shop"></div>
+      <section class="board-sec" aria-labelledby="shop-title" data-reveal="shop" id="shop-sec">
+        <h2 id="shop-title"><svg viewBox="0 0 24 24" aria-hidden="true" class="h-i"><path d="M4 8h16l-1.5 11h-13z"/><path d="M9 8a3 3 0 0 1 6 0"/></svg>Shop</h2>
+        <div id="shop" class="shop strip"></div>
       </section>
-      <nav class="more" aria-label="More ways to play">
+      <section class="board-sec shipped" aria-label="Shipped" id="shipped-sec">
+        <div id="shipped" class="shipped-strip"></div>
+      </section>
+      <nav class="more" aria-label="More ways to play" id="more-nav">
         <h2>More</h2>
         <div class="more-grid">
-          <button id="go-sandbox" type="button"><b>Sandbox</b><span>Free build with every part, examples, saved boards</span></button>
-          <button id="daily-btn" type="button"><b>Puzzle of the day</b><span id="daily-sub"></span></button>
-          <a href="gallery.html" class="btn"><b>Gallery</b><span>Curated circuits to open and poke</span></a>
-          <button id="go-maker" type="button"><b>Level maker</b><span>Turn a board into a level for a friend</span></button>
-          <button id="save-code" type="button"><b>Save code</b><span>Copy or paste a code to move your company</span></button>
-          <button id="replay-intro" type="button"><b>Replay the intro</b><span>The one-minute AND-gate walkthrough</span></button>
-          <button id="sound-toggle" type="button" aria-pressed="false"><b>Sound: off</b><span>A chime when you solve a level</span></button>
+          <button id="go-sandbox" type="button" data-reveal="sandbox"><b>Sandbox</b><span>Free build</span></button>
+          <button id="daily-btn" type="button" data-reveal="daily"><b>Daily puzzle</b><span id="daily-sub"></span></button>
+          <a href="gallery.html" class="btn" data-reveal="gallery"><b>Gallery</b><span>Circuits to explore</span></a>
+          <button id="go-maker" type="button" data-reveal="maker"><b>Level maker</b><span>Make one for a friend</span></button>
+          <button id="save-code" type="button" data-reveal="savecode"><b>Save code</b><span>Move your company</span></button>
+          <button id="replay-intro" type="button" data-reveal="sandbox"><b>Intro</b><span>One-minute tour</span></button>
+          <button id="sound-toggle" type="button" aria-pressed="false" data-reveal="sound"><b>Sound: off</b><span>Chime on success</span></button>
         </div>
-        <p class="note">Your company is kept in this browser only. No accounts, no real money, no ads. Every company in Sparkloom is made up.</p>
+        <p class="note">Saved in this browser. All companies are made up.</p>
       </nav>
     </div>
   </section>

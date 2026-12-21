@@ -102,10 +102,28 @@ per clock period).
 
 On first run you found a company: you name it and yourself, then build a blocky
 founder avatar from hair, colour, glasses, top and skin tone (`src/ui/avatar.js`,
-drawn in code). The home screen is HQ. It shows your founder and money, a
-**contract board** and a **tech shop**. Every company in the game is invented.
+drawn in code). The home screen is HQ. It shows your founder, one big
+**next contract** card, and later more contracts, the **tech shop** and your
+shipped work. Every company in the game is invented.
 
-- **Contracts** are the 25 campaign levels, posted as orders from fictional
+- **Progressive reveal** (`src/core/reveal.js`): the game starts small and adds
+  things as you need them. First run shows one contract and one tool (trace).
+  Each feature appears only once it's relevant: money after the first
+  shipment, then undo, sound, save codes, speed, share, sandbox, daily puzzle,
+  2D/3D toggle, gallery and level maker. The shop waits until you've shipped
+  three contracts or have nothing else to do. Locked things are hidden, not
+  greyed out. Each new thing glows with a short "new!" badge the first time it
+  shows; `career.seen` records which ones you've seen. Older saves have no
+  `seen` list, so `migrate` marks everything they've already earned as seen,
+  and they skip the guided start (`career.guided`).
+- **Cards, not paragraphs**: each contract card has a tiny animated
+  toggle-and-lamp demo (`src/ui/demo.js`), the pay as a coin chip and the
+  targets as star chips. The brief, truth table, hint and "what you learned"
+  sit behind the **?** button. Money is a coin counter in the top bar that
+  ticks up as coins fly into it when you ship. Motion is skipped under
+  `prefers-reduced-motion`.
+
+- **Contracts** are the 36 campaign levels, posted as orders from fictional
   customers (Lumen Toys, Quill Calculators, Harbor Signal Co. and others). Each
   one pays a base fee, plus a bonus for each target you meet:
   - **area**: gates at or under par
@@ -128,8 +146,9 @@ drawn in code). The home screen is HQ. It shows your founder and money, a
   first failing vector, Pro shows every vector plus your area, latency and power
   numbers, and Lab re-verifies live as you edit. A contract lists the shop items
   it needs.
-- **Locks**: while a contract is open, parts you don't own are locked and you
-  can't build off the die. The sandbox stays fully unlocked.
+- **Locks**: while a contract is open, parts you don't own are hidden from the
+  toolbar and you can't build off the die. The sandbox shows every part you own
+  or have unlocked.
 - **Tuning**: `test/career.test.js` plays the game with a simulated player. A
   player who never earns a bonus still finishes every contract, and a typical
   player unlocks something every 1–3 contracts.
@@ -286,7 +305,9 @@ in `src/ui/fx.js`, and both views draw it.
   (`isAndCircuit` in `src/core/intro.js` runs all four toggle settings on a copy
   of the board). The last card offers **Start level 1**. Any step, or the whole
   intro, can be skipped, and clearing the board is undoable. The **?** button
-  replays it. A board opened from a share link doesn't start it.
+  replays it (from More once the sandbox is revealed). It no longer starts by
+  itself: a new player goes straight to contract 1. A board opened from a share
+  link doesn't start it.
 - **Gallery** (`gallery.html`, linked from Board → Examples): a static page
   of curated circuits. Each card has a drawn preview and opens in the sandbox
   as its own share link. The list lives in `gallery.json`, a static file
@@ -564,6 +585,8 @@ src/ui/maker.js      the level maker dialog
 src/core/gallery.js  curated circuits for the gallery
 gallery.html, src/gallery.js, gallery.json   the gallery page and its data
 src/ui/storage.js    guarded localStorage (autosave + named saves)
+src/core/reveal.js   progressive reveal: what HQ, the shop and the toolbar show
+src/ui/demo.js       animated mini demos on contract cards
 src/core/intro.js    first-run intro checks (is it an AND gate yet?)
 src/ui/tour.js       first-run intro
 sw.js                offline service worker (npm run sw keeps it current)
@@ -578,9 +601,11 @@ test/serialize.test.js codes, round trips, share strings, bad input
 test/sequential.test.js latch, flip-flop edges, register, counter
 test/bus.test.js     bus values, join/split timing, kinds never mix, counter on a display
 test/share.test.js   every part, example and level survives a link; state resumes
-test/ui/smoke.cjs    browser: layouts, touch, share, intro, offline, fps (npm run test:ui)
+test/ui/smoke.cjs    browser: layouts, touch, share, first run, offline, fps (npm run test:ui;
+                     screenshots in test/ui/shots/, or $SHOTS)
 test/perf.test.js    benchmark: 200-gate board tick and rebuild time
 test/intro.test.js   the intro's AND-gate detector
+test/reveal.test.js  reveal gating (nothing locked shown) and old-save migration
 test/sw.test.js      precache list and cache version are current
 test/career.test.js  payouts, shop rules, save codes, economy tuning
 test/history.test.js undo/redo, branch drop, toggle-only edits, cap

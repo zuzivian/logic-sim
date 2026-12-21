@@ -7,6 +7,8 @@ const path = require('node:path');
 const { chromium, devices } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '../..');
+const SHOTS = process.env.SHOTS || path.join(__dirname, 'shots');
+fs.mkdirSync(SHOTS, { recursive: true });
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -29,17 +31,22 @@ const VIEWPORTS = [
   { name: 'phone landscape 844×390', opts: { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } },
 ];
 
-// A returning player: intro seen, company founded.
-const SEED = () => {
-  localStorage.setItem('sparkloom.tour.v1', '1');
-  if (!localStorage.getItem('sparkloom.career.v1')) {
-    localStorage.setItem('sparkloom.career.v1', JSON.stringify({ company: 'Test Foundry', founder: 'Robin', money: 0, owned: [], done: {} }));
-  }
-};
+// Chapter 1 shipped: enough progress that HQ shows every feature. These
+// saves have no `seen` list, like saves from before progressive reveal.
+const DONE = Object.fromEntries(['wire', 'not', 'and', 'or', 'xor-build', 'not-without-not', 'half-adder', 'full-adder', 'adder-2', 'blinker', 'latch-build'].map((id) => [id, { paid: 100, metrics: {} }]));
+const careerJSON = (extra = {}) => JSON.stringify({ company: 'Test Foundry', founder: 'Robin', money: 0, owned: [], done: DONE, ...extra });
+const SHOP_ALL = ['gates', 'bridge', 'die-m', 'timing', 'memory', 'bus', 'xor', 'bench-pro', 'bench-lab', 'ip', 'node-45'];
+// A returning player: intro seen, company founded, chapter 1 shipped.
+const seedWith = (json) => async (ctx) =>
+  ctx.addInitScript((c) => {
+    localStorage.setItem('sparkloom.tour.v1', '1');
+    if (!localStorage.getItem('sparkloom.career.v1')) localStorage.setItem('sparkloom.career.v1', c);
+  }, json);
+const SEED = seedWith(careerJSON({ owned: SHOP_ALL }));
 
-async function open(browser, base, opts) {
+async function open(browser, base, opts, seed = SEED) {
   const ctx = await browser.newContext({ ...opts, permissions: ['clipboard-read', 'clipboard-write'] });
-  await ctx.addInitScript(SEED);
+  await seed(ctx);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -47,7 +54,7 @@ async function open(browser, base, opts) {
   page.on('dialog', (d) => d.accept());
   await page.goto(base);
   await page.waitForTimeout(400);
-  if (await page.isVisible('#home')) await page.click('#go-sandbox'); // most checks want the board
+  if (await page.isVisible('#go-sandbox')) await page.click('#go-sandbox'); // most checks want the board
   return { ctx, page, errors };
 }
 
@@ -97,7 +104,7 @@ async function touch(page, cdp, frames) {
     check(dlg.left >= 0 && dlg.right <= m.vw && dlg.top >= 0 && dlg.bottom <= m.vh, `${vp.name}: Board dialog fits`);
     await page.keyboard.press('Escape');
     await page.click('#home-btn');
-    await page.click('#contracts .card >> nth=0');
+    await page.click('#continue');
     await page.waitForTimeout(200);
     const card = await page.evaluate(() => document.getElementById('challenge').getBoundingClientRect());
     check(card.height < m.canvas * 0.75, `${vp.name}: level card leaves the board visible`);
@@ -171,21 +178,13 @@ async function touch(page, cdp, frames) {
   // HQ: the contract board, money and shop come from the saved career.
   for (const vp of [VIEWPORTS[0], VIEWPORTS[1]]) {
     const ctx = await browser.newContext(vp.opts);
-    await ctx.addInitScript(() => {
-      localStorage.setItem('sparkloom.tour.v1', '1');
-      if (!localStorage.getItem('sparkloom.career.v1')) {
-        localStorage.setItem('sparkloom.career.v1', JSON.stringify({
-          company: 'Test Foundry', founder: 'Robin', money: 350, earned: 350, owned: [],
-          done: { wire: { paid: 100, metrics: {} }, not: { paid: 110, metrics: {} }, and: { paid: 130, metrics: {} } },
-        }));
-      }
-    });
+    await seedWith(careerJSON({ money: 350, earned: 350, done: { wire: { paid: 100, metrics: {} }, not: { paid: 110, metrics: {} }, and: { paid: 130, metrics: {} } } }))(ctx);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(base);
     await page.waitForTimeout(400);
-    check((await page.textContent('#money')) === '$350', `hq (${vp.name}): money from the saved career`);
+    check((await page.textContent('#money b')) === '350' && (await page.getAttribute('#money', 'aria-label')) === 'Money: $350', `hq (${vp.name}): money from the saved career`);
     const cont = await page.textContent('#continue .c-title');
     check(/Either-sensor/.test(cont), `hq (${vp.name}): Continue offers the next open contract (${cont})`);
     const scroll = await page.evaluate(() => {
@@ -193,17 +192,20 @@ async function touch(page, cdp, frames) {
       return h.scrollWidth - h.clientWidth;
     });
     check(scroll <= 0, `hq (${vp.name}): no sideways scroll`);
+    const hidden = await page.evaluate(() => [...document.querySelectorAll('#home button, #home .card')].filter((e) => e.offsetParent && /locked|needs/i.test(e.className + e.textContent)).length);
+    check(hidden === 0, `hq (${vp.name}): nothing locked is shown (${hidden})`);
     await page.click('[data-buy="gates"]');
-    check((await page.textContent('#money')) === '$100', `hq (${vp.name}): buying the gate library costs $250`);
+    await page.waitForTimeout(900); // the coin counter ticks down
+    check((await page.textContent('#money b')) === '100', `hq (${vp.name}): buying the gate library costs $250`);
     await page.click('#continue');
     await page.waitForTimeout(200);
     const at = await page.evaluate(() => ({
       id: window.sparkloom.app.meta.challenge,
-      andOk: !document.querySelector('[data-tool="and"]').classList.contains('locked'),
-      busLocked: document.querySelector('[data-tool="bus"]').classList.contains('locked'),
+      andOk: !document.querySelector('button[data-tool="and"]').hidden,
+      busLocked: document.querySelector('button[data-tool="bus"]').hidden,
       die: !!window.sparkloom.view.die,
     }));
-    check(at.id === 'or' && at.andOk && at.busLocked && at.die && (await page.isHidden('#home')), `hq (${vp.name}): contract opens with owned parts, locks the rest, shows the die (${JSON.stringify(at)})`);
+    check(at.id === 'or' && at.andOk && at.busLocked && at.die && (await page.isHidden('#home')), `hq (${vp.name}): contract opens with owned parts, hides the rest, shows the die (${JSON.stringify(at)})`);
     await page.click('#home-btn');
     check(await page.isVisible('#home'), `hq (${vp.name}): the Map button returns to HQ`);
     check(errors.length === 0, `hq (${vp.name}): no console errors ${errors.join(' ')}`);
@@ -212,18 +214,16 @@ async function touch(page, cdp, frames) {
 
   // Shipping a contract pays the customer's fee, and a save code round-trips.
   {
-    const { ctx, page, errors } = await open(browser, base, VIEWPORTS[0].opts);
-    await page.click('#home-btn');
-    await page.click('#contracts .card >> nth=0'); // Signal pass-through
+    const { ctx, page, errors } = await open(browser, base, VIEWPORTS[0].opts, seedWith(careerJSON({ done: {}, seen: [] })));
+    await page.click('#continue'); // Signal pass-through
     await page.evaluate(() => window.sparkloom.view.skipFly?.()); // land the intro flyover first
-    await page.click('[data-tool="trace"]');
+    await page.click('button[data-tool="trace"]');
     for (let x = 1; x <= 11; x++) {
       const [px, py] = await cellPos(page, x, 0);
       await page.mouse.click(px, py);
     }
-    await page.click('[data-tool="bus"]').catch(() => {});
-    const locked = await page.evaluate(() => window.sparkloom.app.tool);
-    check(locked === 'trace', 'contract: a locked tool cannot be picked');
+    const tools = await page.evaluate(() => [...document.querySelectorAll('button[data-tool]')].filter((b) => !b.hidden).map((b) => b.dataset.tool).join());
+    check(tools === 'trace', `contract: only unlocked tools are in the toolbar (${tools})`);
     const [ox, oy] = await cellPos(page, 40, 0);
     await page.mouse.click(ox, oy);
     check(!(await page.evaluate(() => window.sparkloom.grid.get(40, 0))), 'contract: nothing can be placed off the die');
@@ -232,6 +232,15 @@ async function touch(page, cdp, frames) {
     const after = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')));
     check(after.money === 160 && after.done.wire, `contract: shipping pays base + bonuses ($${after.money})`);
     check(await page.isVisible('#milestone'), 'contract: first customer gets a founder celebration');
+    check((await page.$$('.coin-fly')).length > 0, 'contract: coins fly to the counter');
+    await page.waitForTimeout(1200);
+    check((await page.textContent('#hud-money b')) === '160' && (await page.isVisible('#hud-money')), 'contract: the coin counter appears and ticks up');
+    check(await page.evaluate(() => !!document.querySelector('#hud-money.is-new')), 'contract: the new counter gets a "new!" reveal');
+    check(errors.length === 0, `contract: no console errors ${errors.join(' ')}`);
+    await ctx.close();
+  }
+  {
+    const { ctx, page, errors } = await open(browser, base, VIEWPORTS[0].opts);
     let code = '';
     page.removeAllListeners('dialog');
     page.on('dialog', async (d) => {
@@ -243,57 +252,78 @@ async function touch(page, cdp, frames) {
     await page.click('#home-btn');
     await page.click('#save-code');
     check(/^SLC1\./.test(code), 'save code: export makes a code');
-    check(errors.length === 0, `contract: no console errors ${errors.join(' ')}`);
+    check(errors.length === 0, `save code: no console errors ${errors.join(' ')}`);
     await ctx.close();
   }
 
-  // First run: the intro goes from an empty board to a working AND gate, then level 1.
-  {
-    const ctx = await browser.newContext(VIEWPORTS[0].opts);
+  // First run, at desktop and phone width: found a company, and HQ shows one
+  // contract and nothing else; the board shows one tool. Shipping it reveals
+  // the coin counter. Screenshots go to SHOTS (default test/ui/shots).
+  for (const [name, opts] of [['desktop', VIEWPORTS[0].opts], ['375', { viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true }]]) {
+    const ctx = await browser.newContext(opts);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     await page.goto(base);
     await page.waitForTimeout(400);
-    const stepText = () => page.textContent('#tour .tour-step');
-    check(await page.isVisible('#founder'), 'founder: first visit asks you to found a company');
+    check(await page.isVisible('#founder'), `first run (${name}): asks you to found a company`);
     await page.fill('#fd-company', 'Brightfield Silicon');
     await page.fill('#fd-name', 'Sam');
     await page.click('#fd-options button[aria-label="Glasses: Round"]');
     await page.click('#fd-go');
+    await page.waitForTimeout(300); // the dialog saves on its close event
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')));
-    check(saved.company === 'Brightfield Silicon' && saved.founder === 'Sam' && saved.avatar.glasses === 1, 'founder: company, name and avatar are saved');
-    check((await page.textContent('#hq-company')) === 'Brightfield Silicon', 'founder: HQ shows the company');
-    check(await page.isVisible('#home'), 'home: HQ is the landing page');
-    check(/Start playing/.test(await page.textContent('#continue')), 'home: first visit offers Start playing');
+    check(saved.company === 'Brightfield Silicon' && saved.founder === 'Sam' && saved.avatar.glasses === 1 && saved.guided === true, `first run (${name}): company, name and avatar are saved (${JSON.stringify(saved)})`);
+    check((await page.textContent('#hq-company')) === 'Brightfield Silicon', `first run (${name}): HQ shows the company`);
+    await page.waitForTimeout(600);
+    const hq = await page.evaluate(() => {
+      const shown = (sel) => [...document.querySelectorAll(sel)].some((e) => e.offsetParent !== null);
+      return {
+        cont: document.querySelector('#continue .c-title').textContent,
+        cards: [...document.querySelectorAll('#home .card')].filter((e) => e.offsetParent).length,
+        extra: ['#shop-sec', '#money', '#more-nav', '#more-contracts', '#shipped-sec', '#go-sandbox', '#daily-btn'].filter(shown),
+      };
+    });
+    check(hq.cont === 'Signal pass-through' && hq.cards === 0 && hq.extra.length === 0, `first run (${name}): HQ shows one contract and nothing else (${JSON.stringify(hq)})`);
+    await page.screenshot({ path: path.join(SHOTS, `first-hq-${name}.png`) });
     await page.click('#continue');
-    check(!(await page.isHidden('#tour')) && /1 of 6/.test(await stepText()), 'intro: starts from the map');
-    const t0 = Date.now();
-    await page.click('#tour .tour-next'); // Start: empty board
-    check(await page.evaluate(() => window.sparkloom.grid.cells.size === 0), 'intro: starts on an empty board');
-    const place = async (tool, cells) => {
-      await page.click(`[data-tool="${tool}"]`);
-      for (const [x, y] of cells) {
-        const [px, py] = await cellPos(page, x, y);
-        await page.mouse.click(px, py);
-      }
-      await page.waitForTimeout(1000); // the intro polls, then lingers a moment
-    };
-    await place('switch', [[-2, 0], [0, 2]]);
-    check(/3 of 6/.test(await stepText()), 'intro: two toggles advance it');
-    await place('and', [[0, 0]]);
-    await place('lamp', [[2, 0]]);
-    check(/5 of 6/.test(await stepText()), 'intro: gate and lamp advance it');
-    await place('trace', [[-1, 0], [0, 1], [1, 0]]);
-    check(/6 of 6/.test(await stepText()), 'intro: wiring an AND advances it');
-    await place('hand', [[-2, 0], [0, 2]]);
-    await page.waitForTimeout(1500);
-    check(/done/.test(await stepText()), `intro: lamp lights, done in ${((Date.now() - t0) / 1000).toFixed(1)}s of clicking`);
-    await page.click('#tour .tour-next'); // Start level 1
-    await page.waitForTimeout(200);
-    const meta = await page.evaluate(() => window.sparkloom.app.meta.challenge);
-    check(meta === 'wire' && (await page.isHidden('#tour')), 'intro: hands off to level 1');
-    check(errors.length === 0, 'intro: no console errors');
+    await page.waitForTimeout(2600); // flyover
+    const ws = await page.evaluate(() => ({
+      tools: [...document.querySelectorAll('button[data-tool]')].filter((b) => !b.hidden).map((b) => b.dataset.tool).join(),
+      bar: ['#share', '#board-btn', '#play', '#view-toggle', '#hud-money'].filter((s) => document.querySelector(s)?.offsetParent),
+      w: window.sparkloom.view.w,
+      meta: window.sparkloom.app.meta.challenge,
+    }));
+    check(ws.meta === 'wire' && ws.tools === 'trace' && ws.bar.length === 0 && ws.w > 100, `first run (${name}): contract 1 has one tool and a bare bar (${JSON.stringify(ws)})`);
+    await page.screenshot({ path: path.join(SHOTS, `first-contract-${name}.png`) });
+    await page.evaluate(() => window.sparkloom.view.skipFly?.());
+    for (let x = 1; x <= 11; x++) {
+      const [px, py] = await cellPos(page, x, 0);
+      await page.mouse.click(px, py);
+    }
+    await page.click('#ch-check');
+    await page.waitForTimeout(1400);
+    const won = await page.evaluate(() => ({ money: document.querySelector('#hud-money b').textContent, shown: !!document.querySelector('#hud-money').offsetParent }));
+    check(won.shown && won.money === '160', `first run (${name}): shipping shows the coin counter (${JSON.stringify(won)})`);
+    await page.screenshot({ path: path.join(SHOTS, `first-shipped-${name}.png`) });
+    await page.click('#home-btn');
+    await page.waitForTimeout(600);
+    const hq2 = await page.evaluate(() => ({ cont: document.querySelector('#continue .c-title').textContent, shipped: !!document.querySelector('#shipped-sec').offsetParent, shop: !!document.querySelector('#shop-sec').offsetParent }));
+    check(hq2.cont === 'Inverter chip' && hq2.shipped && !hq2.shop, `first run (${name}): HQ moves on to contract 2 (${JSON.stringify(hq2)})`);
+    await page.screenshot({ path: path.join(SHOTS, `second-hq-${name}.png`) });
+    check(errors.length === 0, `first run (${name}): no console errors ${errors.join(' ')}`);
+    await ctx.close();
+  }
+
+  // A veteran's HQ, for the screenshots.
+  for (const [name, opts] of [['desktop', VIEWPORTS[0].opts], ['375', { viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true }]]) {
+    const ctx = await browser.newContext(opts);
+    await seedWith(careerJSON({ money: 640, earned: 1800, owned: ['gates', 'bridge', 'die-m'] }))(ctx);
+    const page = await ctx.newPage();
+    await page.goto(base);
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: path.join(SHOTS, `veteran-hq-${name}.png`), fullPage: true });
     await ctx.close();
   }
 
@@ -327,7 +357,7 @@ async function touch(page, cdp, frames) {
     await page.click('text=Clear board');
     await page.keyboard.press('q'); // turn the camera a quarter
     await page.waitForTimeout(500);
-    await page.click('[data-tool="and"]');
+    await page.click('button[data-tool="and"]');
     const [px, py] = await cellPos(page, 3, -2);
     await page.mouse.click(px, py);
     const placed = await page.evaluate(() => (window.sparkloom.grid.get(3, -2) || {}).type);
@@ -359,13 +389,14 @@ async function touch(page, cdp, frames) {
   // that ends on the fitted view; solving it bursts and shows the stars.
   {
     const ctx = await browser.newContext(VIEWPORTS[0].opts);
-    await ctx.addInitScript(SEED);
+    const twoDone = seedWith(careerJSON({ done: { wire: { paid: 100, metrics: {} }, not: { paid: 110, metrics: {} } } }));
+    await twoDone(ctx);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(base);
     await page.waitForTimeout(400);
-    await page.click('#contracts .card >> nth=2'); // level 3, AND
+    await page.click('#continue'); // level 3, AND
     await page.waitForTimeout(150);
     const intro = await page.evaluate(() => ({
       banner: document.querySelector('#level-banner .lb-title').textContent,
@@ -403,11 +434,11 @@ async function touch(page, cdp, frames) {
     await ctx.close();
     // Reduced motion: no flyover.
     const calm = await browser.newContext({ ...VIEWPORTS[0].opts, reducedMotion: 'reduce' });
-    await calm.addInitScript(SEED);
+    await twoDone(calm);
     const p2 = await calm.newPage();
     await p2.goto(base);
     await p2.waitForTimeout(400);
-    await p2.click('#contracts .card >> nth=2');
+    await p2.click('#continue');
     await p2.waitForTimeout(100);
     check(!(await p2.evaluate(() => window.sparkloom.view.fly)), 'polish: reduced motion skips the flyover');
     await calm.close();
@@ -416,12 +447,7 @@ async function touch(page, cdp, frames) {
   // Process nodes and IP blocks: save a design, stamp it back in.
   {
     const ctx = await browser.newContext(VIEWPORTS[0].opts);
-    await ctx.addInitScript(() => {
-      localStorage.setItem('sparkloom.tour.v1', '1');
-      if (!localStorage.getItem('sparkloom.career.v1')) {
-        localStorage.setItem('sparkloom.career.v1', JSON.stringify({ company: 'Test Foundry', founder: 'Robin', money: 5000, owned: ['ip'], done: {} }));
-      }
-    });
+    await seedWith(careerJSON({ money: 5000, owned: SHOP_ALL.filter((id) => id !== 'node-45') }))(ctx);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -429,7 +455,8 @@ async function touch(page, cdp, frames) {
     await page.goto(base);
     await page.waitForTimeout(400);
     await page.click('[data-buy="node-45"]');
-    check(/SL-45/.test(await page.textContent('#hq-stats')) && (await page.isVisible('#milestone')), 'node: buying SL-45 moves the fab, with a celebration');
+    const nodes = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')).owned.filter((id) => id.startsWith('node-')));
+    check(nodes.join() === 'node-45' && (await page.isVisible('#milestone')), 'node: buying SL-45 moves the fab, with a celebration');
     await page.click('#go-sandbox');
     await page.evaluate(() => {
       const { grid, app } = window.sparkloom;
@@ -444,7 +471,7 @@ async function touch(page, cdp, frames) {
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')).ip);
     check(saved.length === 1 && saved[0].name === 'Inverter pair' && saved[0].cells.length === 3, 'ip: a board saves as an IP block');
     await page.keyboard.press('Escape');
-    await page.click('[data-tool="ip"]');
+    await page.click('button[data-tool="ip"]');
     await page.click('#ip-list button.primary');
     const [px, py] = await cellPos(page, 0, 4);
     await page.mouse.click(px, py);
@@ -457,21 +484,16 @@ async function touch(page, cdp, frames) {
   // Memory tier: place a ROM, program it through its prompt, ship the lookup table.
   {
     const ctx = await browser.newContext(VIEWPORTS[0].opts);
-    await ctx.addInitScript(() => {
-      localStorage.setItem('sparkloom.tour.v1', '1');
-      if (!localStorage.getItem('sparkloom.career.v1')) {
-        localStorage.setItem('sparkloom.career.v1', JSON.stringify({ company: 'Test Foundry', founder: 'Robin', money: 0, owned: ['rom', 'bus', 'node-45', 'node-16'], done: {} }));
-      }
-    });
+    await seedWith(careerJSON({ money: 0, owned: ['rom', 'bus', 'node-45', 'node-16'] }))(ctx);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('dialog', (d) => d.accept());
     await page.goto(base);
     await page.waitForTimeout(400);
-    await page.click('#contracts .card:has-text("Lookup-table ROM")');
+    await page.evaluate(() => window.sparkloom.play('lut'));
     await page.evaluate(() => window.sparkloom.view.skipFly?.());
-    await page.click('[data-tool="rom"]');
+    await page.click('button[data-tool="rom"]');
     const [px, py] = await cellPos(page, 7, 0);
     await page.mouse.click(px, py); // place
     await page.waitForTimeout(100);
@@ -500,18 +522,13 @@ async function touch(page, cdp, frames) {
   // The whole CPU: the reference LM-8 (a test fixture) dropped onto the contract ships.
   {
     const ctx = await browser.newContext(VIEWPORTS[0].opts);
-    await ctx.addInitScript(() => {
-      localStorage.setItem('sparkloom.tour.v1', '1');
-      if (!localStorage.getItem('sparkloom.career.v1')) {
-        localStorage.setItem('sparkloom.career.v1', JSON.stringify({ company: 'Test Foundry', founder: 'Robin', money: 0, owned: ['registers', 'alu', 'rom', 'ram', 'bus', 'crossings', 'bridge', 'die-m', 'die-l', 'node-45', 'node-16'], done: {} }));
-      }
-    });
+    await seedWith(careerJSON({ money: 0, owned: ['registers', 'alu', 'rom', 'ram', 'bus', 'crossings', 'bridge', 'die-m', 'die-l', 'node-45', 'node-16'] }))(ctx);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(base);
     await page.waitForTimeout(400);
-    await page.click('#contracts .card:has-text("LM-8 game console CPU")');
+    await page.evaluate(() => window.sparkloom.play('cpu8'));
     const cells = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/fixtures/lm8-cpu.json'), 'utf8'));
     await page.evaluate(async (cells) => {
       const { decodeCell } = await import('/src/core/serialize.js');
@@ -528,7 +545,7 @@ async function touch(page, cdp, frames) {
     const career = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')));
     check(!!career.done.cpu8, `cpu: the LM-8 runs the boot test and both hidden programs (checked in ${Date.now() - t0} ms)`);
     // the cartridge opens in the program viewer as LM-8 assembly
-    await page.click('[data-tool="rom"]');
+    await page.click('button[data-tool="rom"]');
     const [px, py] = await cellPos(page, 12, 4);
     await page.mouse.click(px, py);
     const listing = await page.textContent('#rom-view');
@@ -542,12 +559,7 @@ async function touch(page, cdp, frames) {
   // then a shader fills the screen.
   {
     const ctx = await browser.newContext(VIEWPORTS[0].opts);
-    await ctx.addInitScript(() => {
-      localStorage.setItem('sparkloom.tour.v1', '1');
-      if (!localStorage.getItem('sparkloom.career.v1')) {
-        localStorage.setItem('sparkloom.career.v1', JSON.stringify({ company: 'Test Foundry', founder: 'Robin', money: 0, owned: ['ip', 'chips', 'registers', 'alu', 'rom', 'bus', 'node-45', 'node-16', 'node-7'], done: {} }));
-      }
-    });
+    await seedWith(careerJSON({ money: 0, owned: ['ip', 'chips', 'registers', 'alu', 'rom', 'bus', 'node-45', 'node-16', 'node-7'] }))(ctx);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -566,9 +578,9 @@ async function touch(page, cdp, frames) {
     await page.click('#save-ip');
     await page.keyboard.press('Escape');
     await page.click('#home-btn');
-    await page.click('#contracts .card:has-text("Four-lane SIMD array")');
+    await page.evaluate(() => window.sparkloom.play('lanes4'));
     await page.evaluate(() => window.sparkloom.view.skipFly?.());
-    await page.click('[data-tool="ip"]');
+    await page.click('button[data-tool="ip"]');
     await page.click('#ip-list button:has-text("Chip")');
     for (let i = 0; i < 4; i++) {
       const [px, py] = await cellPos(page, 12, 4 * i);
@@ -581,7 +593,7 @@ async function touch(page, cdp, frames) {
     let career = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')));
     check(!!career.done.lanes4, 'gpu: four lanes run one instruction across their own data and ship');
     await page.click('#home-btn');
-    await page.click('#contracts .card:has-text("Fractal shader")');
+    await page.evaluate(() => window.sparkloom.play('shade-sier'));
     await page.evaluate(async () => {
       const { GPU_SOLUTION } = await import('/src/core/chapter6.js');
       const { grid, app, view } = window.sparkloom;
