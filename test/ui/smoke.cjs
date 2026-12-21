@@ -296,12 +296,18 @@ async function touch(page, cdp, frames) {
       meta: window.sparkloom.app.meta.challenge,
     }));
     check(ws.meta === 'wire' && ws.tools === 'trace' && ws.bar.length === 0 && ws.w > 100, `first run (${name}): contract 1 has one tool and a bare bar (${JSON.stringify(ws)})`);
+    await page.waitForSelector('.coach', { timeout: 6000 }).catch(() => {}); // after the level banner
+    const guide = await page.evaluate(() => ({ todo: window.sparkloom.view.moments.guide?.todo.length, coach: document.querySelector('.coach')?.textContent }));
+    check(guide.todo === 11 && guide.coach === 'Click cells to lay wire', `first run (${name}): contract 1 is guided, with a one-time tip (${JSON.stringify(guide)})`);
     await page.screenshot({ path: path.join(SHOTS, `first-contract-${name}.png`) });
     await page.evaluate(() => window.sparkloom.view.skipFly?.());
     for (let x = 1; x <= 11; x++) {
       const [px, py] = await cellPos(page, x, 0);
       await page.mouse.click(px, py);
     }
+    await page.waitForTimeout(100);
+    const toCheck = await page.evaluate(() => ({ todo: window.sparkloom.view.moments.guide?.todo, pulse: document.querySelector('#ch-check').classList.contains('guide-pulse') }));
+    check(!toCheck.todo && toCheck.pulse, `first run (${name}): the guide moves on to Check (${JSON.stringify(toCheck)})`);
     await page.click('#ch-check');
     await page.waitForTimeout(1400);
     const won = await page.evaluate(() => ({ money: document.querySelector('#hud-money b').textContent, shown: !!document.querySelector('#hud-money').offsetParent }));
@@ -311,6 +317,11 @@ async function touch(page, cdp, frames) {
     await page.waitForTimeout(600);
     const hq2 = await page.evaluate(() => ({ cont: document.querySelector('#continue .c-title').textContent, shipped: !!document.querySelector('#shipped-sec').offsetParent, shop: !!document.querySelector('#shop-sec').offsetParent }));
     check(hq2.cont === 'Inverter chip' && hq2.shipped && !hq2.shop, `first run (${name}): HQ moves on to contract 2 (${JSON.stringify(hq2)})`);
+    await page.click('#continue');
+    await page.waitForSelector('.coach', { timeout: 6000 }).catch(() => {});
+    const g2 = await page.evaluate(() => ({ step: window.sparkloom.view.moments.guide, pulse: document.querySelector('.guide-pulse')?.dataset.tool, coach: document.querySelector('.coach')?.textContent }));
+    check(g2.step && g2.step.tool === 'nand' && g2.pulse === 'nand' && /NAND|Hand/.test(g2.coach || ''), `first run (${name}): contract 2 guides you to NAND (${JSON.stringify({ pulse: g2.pulse, coach: g2.coach })})`);
+    await page.screenshot({ path: path.join(SHOTS, `guided-contract2-${name}.png`) });
     await page.screenshot({ path: path.join(SHOTS, `second-hq-${name}.png`) });
     check(errors.length === 0, `first run (${name}): no console errors ${errors.join(' ')}`);
     await ctx.close();

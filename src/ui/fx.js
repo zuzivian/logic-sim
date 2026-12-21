@@ -120,3 +120,48 @@ export const MOTES = Array.from({ length: 16 }, (_, i) => {
   const sp = 1.1 + ((i * 7) % 5) * 0.25;
   return [Math.cos(a) * 0.15, 0.5, Math.sin(a) * 0.15, Math.cos(a) * sp, 3.2 + ((i * 5) % 4) * 0.5, Math.sin(a) * sp, i % 4 === 0];
 });
+
+// Guide overlay: pulsing outlines on the cells still to place and a hand
+// pointing at the next one. `corners(x, y)` gives a cell's four screen
+// corners, `center(x, y)` its centre (both views supply their own).
+export function drawGuide(ctx, guide, now, corners, center, scale = 1, reduced = false) {
+  if (!guide || !guide.todo.length) return;
+  const pulse = reduced ? 0.7 : 0.55 + 0.35 * Math.sin(now / 220);
+  ctx.save();
+  ctx.lineWidth = 2 * scale;
+  ctx.setLineDash([5 * scale, 4 * scale]);
+  ctx.lineDashOffset = reduced ? 0 : -now / 60;
+  guide.todo.forEach(([x, y], i) => {
+    const p = corners(x, y);
+    ctx.beginPath();
+    ctx.moveTo(...p[0]);
+    for (let j = 1; j < 4; j++) ctx.lineTo(...p[j]);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(255, 181, 71, ${i === 0 ? 0.22 * pulse : 0.08})`;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(255, 181, 71, ${i === 0 ? pulse : 0.45})`;
+    ctx.stroke();
+  });
+  ctx.setLineDash([]);
+  // the hand: a rounded pointer bobbing toward the next cell
+  const [hx, hy] = center(...guide.todo[0]);
+  const bob = reduced ? 0 : Math.abs(Math.sin(now / 300)) * 8 * scale;
+  const s = 20 * scale;
+  ctx.translate(hx + s * 0.4, hy + s * 0.4 + bob);
+  ctx.rotate(-0.5);
+  ctx.fillStyle = '#fff4dc';
+  ctx.strokeStyle = '#1a1408';
+  ctx.lineWidth = 1.6 * scale;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-s * 0.45, s * 1.15);
+  ctx.lineTo(-s * 0.05, s * 0.95);
+  ctx.lineTo(s * 0.15, s * 1.6);
+  ctx.lineTo(s * 0.45, s * 1.5);
+  ctx.lineTo(s * 0.25, s * 0.85);
+  ctx.lineTo(s * 0.7, s * 0.8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}

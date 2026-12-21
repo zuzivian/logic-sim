@@ -88,10 +88,17 @@ export function fresh(c) {
 
 // Saves from before this pass have no `seen`: everything they can already
 // see counts as seen (no flood of "new!"), and they skip the guided start.
+// One-time mechanic bubbles (src/ui/coach.js), keyed m:<name> in `seen`.
+export const MOMENT_KEYS = ['wire', 'gate', 'switch', 'lamp', 'clock', 'shop', 'ip', 'node'];
+
 export function migrate(c) {
   if (Array.isArray(c.seen)) return false;
   c.seen = [];
   c.seen = fresh(c);
-  if (shipped(c) > 0) c.guided = false;
+  if (shipped(c) > 0) {
+    c.guided = false;
+    // they've played: skip the one-time mechanic bubbles too
+    c.seen.push(...MOMENT_KEYS.map((k) => `m:${k}`));
+  }
   return true;
 }

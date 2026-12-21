@@ -14,6 +14,8 @@ import {
 } from './core/career.js';
 import { drawAvatar, AVATAR_OPTIONS } from './ui/avatar.js';
 import { assemble, disassemble } from './core/isa.js';
+import { GUIDES, guideStep, guideTools } from './core/guide.js';
+import { createCoach } from './ui/coach.js';
 import { reveals, offered, shippedContracts, visibleShop, visibleTools, fresh, migrate } from './core/reveal.js';
 import { animateDemos } from './ui/demo.js';
 import { localDate, streak, logicCount } from './core/daily.js';
@@ -553,7 +555,23 @@ function refreshLocks() {
   });
   if (app.tool && app.tool !== 'chip' && !vis.has(app.tool) && document.querySelector(`button[data-tool="${app.tool}"]`)) app.setTool(vis.has('hand') ? 'hand' : 'trace');
   view.die = k ? app.die : null;
+  // The first contracts walk you through, while you have the parts they use.
+  const guide = k && career.guided && !career.done[k.id] && GUIDES[k.id];
+  app.guide = guide && guideTools(guide).every((t) => vis.has(t)) ? guide : null;
   applyReveals();
+}
+
+// Each frame: outline the guide's next cells, pulse its tool (or Check).
+let guideKey = '';
+function updateGuide() {
+  if (app.guide && career.done[app.meta?.challenge]) app.guide = null; // shipped
+  const s = app.guide ? guideStep(app.guide, grid) : null;
+  moments.guide = s;
+  const target = !app.guide ? '' : s ? (app.tool === s.tool ? '' : `button[data-tool="${s.tool}"]`) : '#ch-check';
+  if (target === guideKey) return;
+  for (const e of document.querySelectorAll('.guide-pulse')) e.classList.remove('guide-pulse');
+  guideKey = target;
+  if (target) document.querySelector(target)?.classList.add('guide-pulse');
 }
 
 // Progressive disclosure: show each feature only once it's been earned, and
@@ -578,7 +596,9 @@ function announce() {
     changed = true;
   }
   if (changed) saveCareer();
+  coach?.check();
 }
+let coach = null; // created once the app object exists (below)
 
 // The coin counters tick up to the balance.
 let shownMoney = career.money;
@@ -750,6 +770,7 @@ function milestone(text) {
 // Load a level and introduce it: a title banner, "goal" tags over the lamps
 // it wants lit, and in 3D a camera flight from those lamps out to the board.
 function playLevel(id) {
+  document.getElementById('milestone').hidden = true; // last contract's news is old now
   app.loadChallenge(id);
   app.fit();
   const ch = levelById(id);
@@ -1556,6 +1577,7 @@ function frame() {
   // Waves get most of a tick to cross their net while running, or a fixed
   // beat when paused so edits still animate.
   const windowMs = app.playing ? Math.min(600, interval * 0.8) : 420;
+  updateGuide();
   view.render(now, windowMs);
   tickReadout.textContent = String(engine.tickCount);
   readout.update();
@@ -1630,6 +1652,14 @@ document.getElementById('replay-intro').addEventListener('click', () => {
 
 app.setTool('hand');
 app.setPlaying(true);
+coach = createCoach({
+  app,
+  seen: (k) => career.seen.includes(k),
+  markSeen: (k) => {
+    career.seen.push(k);
+    saveCareer();
+  },
+});
 boot().then(() => {
   app.history.reset(app.boardData());
   app.refreshHistory();

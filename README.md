@@ -116,6 +116,17 @@ shipped work. Every company in the game is invented.
   shows; `career.seen` records which ones you've seen. Older saves have no
   `seen` list, so `migrate` marks everything they've already earned as seen,
   and they skip the guided start (`career.guided`).
+- **Guided first contracts** (`src/core/guide.js`): Signal pass-through,
+  Inverter chip, Two-key interlock and Either-sensor wake-up walk you through
+  a NAND-only build step by step. The cells still to place get pulsing
+  outlines, a hand points at the next one, and the tool to pick (or Check,
+  once you're done) pulses. The Hold-on latch is guided too once you own the
+  gate library. The guide never blocks you; ignore it and build your own way.
+  `test/guide.test.js` checks that following each guide solves its level.
+- **One-time tips** (`src/ui/coach.js`): the first time a wire, gate,
+  toggle, lamp, clock, the shop, IP stamps or a process node appears, a
+  bubble points at it for a few seconds, in six words or fewer. Any tap
+  dismisses it, and it never takes input. Old saves skip these.
 - **Cards, not paragraphs**: each contract card has a tiny animated
   toggle-and-lamp demo (`src/ui/demo.js`), the pay as a coin chip and the
   targets as star chips. The brief, truth table, hint and "what you learned"
@@ -587,6 +598,8 @@ gallery.html, src/gallery.js, gallery.json   the gallery page and its data
 src/ui/storage.js    guarded localStorage (autosave + named saves)
 src/core/reveal.js   progressive reveal: what HQ, the shop and the toolbar show
 src/ui/demo.js       animated mini demos on contract cards
+src/core/guide.js    step-by-step guides for the first contracts
+src/ui/coach.js      one-time tip bubbles for each new mechanic
 src/core/intro.js    first-run intro checks (is it an AND gate yet?)
 src/ui/tour.js       first-run intro
 sw.js                offline service worker (npm run sw keeps it current)
@@ -606,6 +619,7 @@ test/ui/smoke.cjs    browser: layouts, touch, share, first run, offline, fps (np
 test/perf.test.js    benchmark: 200-gate board tick and rebuild time
 test/intro.test.js   the intro's AND-gate detector
 test/reveal.test.js  reveal gating (nothing locked shown) and old-save migration
+test/guide.test.js   each guide solves its level using parts the player has
 test/sw.test.js      precache list and cache version are current
 test/career.test.js  payouts, shop rules, save codes, economy tuning
 test/history.test.js undo/redo, branch drop, toggle-only edits, cap

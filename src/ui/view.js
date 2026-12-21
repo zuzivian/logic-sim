@@ -3,7 +3,7 @@
 // sparks that drift along live traces so current visibly "flows".
 import { DIRS, TYPES, nodeCell } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
-import { MOTES, drawGoalTag } from './fx.js';
+import { MOTES, drawGoalTag, drawGuide } from './fx.js';
 
 export const CELL = 32; // world units per cell at zoom 1
 
@@ -402,6 +402,11 @@ export class View {
         drawGoalTag(ctx, cx, cy - cs * 0.45 + bob, a, Math.min(1.3, Math.max(0.8, cs / 40)));
       }
     }
+    const h = cs / 2 - 2;
+    drawGuide(ctx, m.guide, now, (x, y) => {
+      const [cx, cy] = this.cellCenter(x, y);
+      return [[cx - h, cy - h], [cx + h, cy - h], [cx + h, cy + h], [cx - h, cy + h]];
+    }, (x, y) => this.cellCenter(x, y), Math.min(1.3, Math.max(0.8, cs / 40)), this.reducedMotion);
   }
 
   drawSelection() {
