@@ -1,8 +1,9 @@
 // Offline support. Precaches the whole app on first visit, then serves files
 // from the cache so Sparkloom works with no network. VERSION is a hash of the
 // precached files (npm run sw), so any change ships as a new cache and the old
-// one is deleted. Pages are network-first so a fresh deploy shows up when online.
-const VERSION = 'sparkloom-f34f29160c';
+// one is deleted. Everything is network-first, so a fresh deploy shows up
+// whole when online; the cache serves the app offline.
+const VERSION = 'sparkloom-8a8dd89050';
 const PRECACHE = [
   './',
   'index.html',
@@ -65,24 +66,18 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) caches.open(VERSION).then((c) => c.put(req, res.clone()));
-          return res;
-        })
-        .catch(async () => (await caches.match(req, { ignoreSearch: true })) || caches.match('index.html')),
-    );
-    return;
-  }
+  // Network first for everything, so the page and its scripts always come from
+  // the same deploy when online (a cached old script under a new page showed
+  // stale UI until a reload). The cache is the offline fallback.
   event.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((res) => {
-      if (res.ok) {
-        const copy = res.clone();
-        caches.open(VERSION).then((c) => c.put(req, copy));
-      }
-      return res;
-    })),
+    fetch(req)
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(VERSION).then((c) => c.put(req, copy));
+        }
+        return res;
+      })
+      .catch(async () => (await caches.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? caches.match('index.html') : Response.error())),
   );
 });

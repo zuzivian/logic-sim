@@ -551,6 +551,12 @@ function saveCareer() {
   } catch {
     /* storage blocked: progress lasts this visit */
   }
+  // The coin counters follow the balance whatever changed it (the ship moment
+  // updates them itself, after the coins land).
+  clearTimeout(saveCareer.sync);
+  saveCareer.sync = setTimeout(() => {
+    if (shownMoney !== career.money) setMoney();
+  }, 900);
 }
 const money = (n) => `$${n.toLocaleString('en-US')}`;
 const shopName = (id) => (SHOP.find((s) => s.id === id) || {}).name || id;
@@ -560,6 +566,7 @@ const activeContract = () => (app.meta && app.meta.challenge ? contractById(app.
 function allowedParts() {
   return new Set([...ownedParts(career), ...(app.starterTypes || [])]);
 }
+const INTRO_TOOLS = ['hand', 'trace', 'switch', 'and', 'lamp'];
 const FIXED_TYPES = new Set(['switch', 'lamp', 'display', 'label']);
 function refreshLocks() {
   const k = activeContract();
@@ -572,6 +579,7 @@ function refreshLocks() {
   }
   // Only tools you can use are shown: owned, introduced, or given by the customer.
   const vis = visibleTools(career, k ? app.starterTypes : []);
+  if (app.introTools && !k) for (const t of INTRO_TOOLS) vis.add(t);
   for (const b of document.querySelectorAll('button[data-tool]')) b.hidden = !vis.has(b.dataset.tool);
   // separators only between visible groups
   const kids = [...document.querySelectorAll('.tools > *')];
@@ -1671,12 +1679,23 @@ const tour = new Tour(app, document.getElementById('tour'), {
   grid,
   engine,
   blank: () => {
-    if (grid.cells.size) clearBoard(); // undoable: Ctrl/⌘+Z brings the old board back
+    // undoable: Ctrl/⌘+Z brings the old board back. Always leaves a contract,
+    // so its locked parts, die and fixed cells don't apply to the intro.
+    if (grid.cells.size || app.meta?.challenge) clearBoard();
     app.setTool('switch');
     app.fit();
     view.zoomAt(...view.cellCenter(0, 0), 1.6); // big cells for a first try
   },
   level1: () => playLevel('wire'),
+  // The intro needs its own parts whatever you've bought.
+  begin: () => {
+    app.introTools = true;
+    refreshLocks();
+  },
+  end: () => {
+    app.introTools = false;
+    refreshLocks();
+  },
 });
 document.getElementById('help').addEventListener('click', () => tour.start());
 document.getElementById('replay-intro').addEventListener('click', () => {

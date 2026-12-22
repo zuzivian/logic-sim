@@ -448,6 +448,17 @@
     </form>
   </dialog>
 
+  <script>
+    // After a deploy the new service worker takes over this tab; reload once so
+    // the page and every script come from the same version.
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        let last = 0;
+        try { last = Number(sessionStorage.getItem('sparkloom.swReload')) || 0; sessionStorage.setItem('sparkloom.swReload', String(Date.now())); } catch {}
+        if (Date.now() - last > 10000) location.reload();
+      });
+    }
+  </script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>
