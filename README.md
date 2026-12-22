@@ -25,11 +25,13 @@ ES modules need an HTTP origin, so opening `index.html` from `file://` won't wor
 There's no build step and no dependencies.
 
 **Offline.** `sw.js` is a service worker that precaches every app file on the
-first visit, so the app and gallery open with no network. Files are served
-cache-first and pages network-first. The cache name is a hash of the app files,
-so any change gets a fresh cache and the old one is deleted. `npm test` fails if
-`sw.js` is stale; `npm run sw` fixes it. While developing, tick "Update on
-reload" in DevTools → Application → Service workers, or you'll see cached files.
+first visit, so the app and gallery open with no network. Everything is served
+network-first with the cache as the offline fallback, so a page and its scripts
+always come from the same deploy. (Cache-first scripts under a network-first
+page once showed a new page with old code until a second reload.) When a new
+worker takes over an open tab, the tab reloads once. The cache name is a hash
+of the app files, so any change gets a fresh cache and the old one is deleted.
+`npm test` fails if `sw.js` is stale; `npm run sw` fixes it.
 
 ## Name proposals
 

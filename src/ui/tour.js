@@ -73,6 +73,7 @@ export class Tour {
   start({ fromHome = false } = {}) {
     this.fromHome = fromHome;
     this.i = -1;
+    this.hooks.begin?.();
     this.next();
   }
 
@@ -150,6 +151,7 @@ export class Tour {
     clearInterval(this.timer);
     this.timer = null;
     this.el.hidden = true;
+    this.hooks.end?.();
     this.setHighlight(null);
     this.i = -1;
     this.remember();

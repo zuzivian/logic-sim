@@ -10,11 +10,15 @@ const ROOT = path.resolve(__dirname, '../..');
 const SHOTS = process.env.SHOTS || path.join(__dirname, 'shots');
 fs.mkdirSync(SHOTS, { recursive: true });
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+// DEPLOY[path] = text appended to that file: stands in for a new deploy.
+const DEPLOY = {};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   const file = path.join(ROOT, url.pathname === '/' ? 'index.html' : url.pathname);
   if (!file.startsWith(ROOT) || !fs.existsSync(file)) return res.writeHead(404).end();
   res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+  const extra = DEPLOY[url.pathname];
+  if (extra) return res.end(fs.readFileSync(file, 'utf8') + extra);
   fs.createReadStream(file).pipe(res);
 });
 
@@ -243,7 +247,8 @@ async function touch(page, cdp, frames) {
     check(await page.isVisible('#milestone'), 'contract: first customer gets a founder celebration');
     check((await page.$$('.coin-fly')).length > 0, 'contract: coins fly to the counter');
     await page.waitForTimeout(1200);
-    check((await page.textContent('#hud-money b')) === '160' && (await page.isVisible('#hud-money')), 'contract: the coin counter appears and ticks up');
+    const bal = await page.evaluate(() => ({ hud: document.querySelector('#hud-money b').textContent, hq: document.querySelector('#money b').textContent, state: JSON.parse(localStorage.getItem('sparkloom.career.v1')).money }));
+    check(bal.hud === String(bal.state) && bal.hq === String(bal.state) && bal.state === 160 && (await page.isVisible('#hud-money')), `contract: the coin counters equal the balance after a payout (${JSON.stringify(bal)})`);
     check(await page.evaluate(() => !!document.querySelector('#hud-money.is-new')), 'contract: the new counter gets a "new!" reveal');
     check(errors.length === 0, `contract: no console errors ${errors.join(' ')}`);
     await ctx.close();
@@ -380,6 +385,90 @@ async function touch(page, cdp, frames) {
     check(cards > 0, `offline: gallery opens with no network (${cards} cards)`);
     await ctx.setOffline(false);
     check(errors.length === 0, 'offline: no console errors');
+    await ctx.close();
+  }
+
+  // A deploy while the old version is cached: the next visit must get the new
+  // files together (stale cached scripts under a new page showed locked items
+  // and a frozen coin counter until a second reload).
+  {
+    const { ctx, page, errors } = await open(browser, base, VIEWPORTS[0].opts);
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    await page.reload(); // now controlled by the service worker, with a full cache
+    await page.waitForTimeout(500);
+    DEPLOY['/styles.css'] = '\n:root { --deploy-probe: 2; }\n';
+    await page.reload();
+    await page.waitForTimeout(500);
+    const probe = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--deploy-probe').trim());
+    delete DEPLOY['/styles.css'];
+    check(probe === '2', `deploy: one reload after a deploy gets the new files, not the cached ones (${JSON.stringify(probe)})`);
+    check(errors.length === 0, `deploy: no console errors ${errors.join(' ')}`);
+    await ctx.close();
+  }
+
+  // An existing save, first load, no reload: everything shown is unlocked,
+  // everything unlocked is shown, at HQ, in a contract and in the sandbox.
+  {
+    const { ctx, page, errors } = await open(browser, base, VIEWPORTS[0].opts, seedWith(careerJSON({ money: 900, done: { wire: { paid: 100, metrics: {} }, not: { paid: 110, metrics: {} }, and: { paid: 130, metrics: {} }, or: { paid: 150, metrics: {} } } })));
+    const gating = (where) => page.evaluate(async (where) => {
+      const R = await import('/src/core/reveal.js');
+      const C = await import('/src/core/career.js');
+      const c = C.sanitize(JSON.parse(localStorage.getItem('sparkloom.career.v1')));
+      const s = window.sparkloom;
+      const k = s.app.meta.challenge && C.contractById(s.app.meta.challenge);
+      const vis = R.visibleTools(c, k ? s.app.starterTypes || [] : []);
+      const rev = R.reveals(c);
+      const tools = [...document.querySelectorAll('button[data-tool]')].filter((b) => !b.hidden).map((b) => b.dataset.tool).filter((t) => !vis.has(t));
+      const shown = [...document.querySelectorAll('[data-reveal]')].filter((e) => !e.hidden && !rev.has(e.dataset.reveal)).map((e) => e.dataset.reveal);
+      const missing = [...document.querySelectorAll('[data-reveal]')].filter((e) => e.hidden && rev.has(e.dataset.reveal)).map((e) => e.dataset.reveal);
+      const cards = [...document.querySelectorAll('#home [data-buy], #home .k-card')].filter((e) => e.offsetParent && /locked|needs/i.test(e.className)).length;
+      return { where, tools, shown, missing, cards };
+    }, where);
+    const results = [await gating('sandbox')]; // open() lands here when the sandbox is unlocked
+    await page.click('#home-btn');
+    results.push(await gating('hq'));
+    await page.click('#continue');
+    await page.waitForTimeout(400);
+    results.push(await gating('contract'));
+    const bad = results.filter((r) => r.tools.length || r.shown.length || r.missing.length || r.cards);
+    check(bad.length === 0, `first load: nothing locked is in view and nothing earned is missing, before any reload (${JSON.stringify(bad)})`);
+    check(errors.length === 0, `first load: no console errors ${errors.join(' ')}`);
+    await ctx.close();
+  }
+
+  // Replaying the intro on a save that never bought the gate library: its
+  // own parts are there, and each step completes (step 5 once wired, step 6
+  // when the lamp lights).
+  {
+    const { ctx, page, errors } = await open(browser, base, VIEWPORTS[0].opts, seedWith(careerJSON({ owned: [] })));
+    await page.click('#home-btn');
+    await page.click('#replay-intro');
+    const stepText = () => page.textContent('#tour .tour-step');
+    await page.click('#tour .tour-next'); // Start: empty board
+    const place = async (tool, cells) => {
+      await page.click(`button[data-tool="${tool}"]`);
+      for (const [x, y] of cells) {
+        const [px, py] = await cellPos(page, x, y);
+        await page.mouse.click(px, py);
+      }
+      await page.waitForTimeout(1000); // the intro polls, then lingers a moment
+    };
+    await place('switch', [[-2, 0], [0, 2]]);
+    await place('and', [[0, 0]]);
+    await place('lamp', [[2, 0]]);
+    check(/5 of 6/.test(await stepText()), `intro: reaches step 5 without owning gates (${await stepText()})`);
+    await place('trace', [[-1, 0], [0, 1], [1, 0]]);
+    check(/6 of 6/.test(await stepText()), `intro: step 5 completes once wired (${await stepText()})`);
+    await place('hand', [[-2, 0], [0, 2]]);
+    await page.waitForTimeout(1500);
+    const lit = await page.evaluate(() => window.sparkloom.engine.isLit(2, 0));
+    check(lit && /done/.test(await stepText()), `intro: completes when its lamp lights (lit ${lit}, ${await stepText()})`);
+    await page.click('#tour .tour-extra'); // Keep building
+    const after = await page.evaluate(() => !document.querySelector('button[data-tool="and"]').hidden);
+    check(!after, 'intro: the borrowed AND tool goes away again afterwards');
+    check(errors.length === 0, `intro: no console errors ${errors.join(' ')}`);
     await ctx.close();
   }
 
