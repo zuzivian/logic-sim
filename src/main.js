@@ -1,5 +1,5 @@
 import { Grid } from './core/grid.js';
-import { Engine, TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, BUS_BITS, clampInt } from './core/engine.js';
+import { Engine, TYPES, DIRS, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, BUS_BITS, clampInt } from './core/engine.js';
 import { EXAMPLES, gallery } from './core/examples.js';
 import { boardToData, dataToBoard, packBoard, unpackBoard, encodeCell, decodeCell } from './core/serialize.js';
 import { View, isCaption } from './ui/view.js';
@@ -61,6 +61,7 @@ const app = {
   editedSinceLoad: false,
   inStroke: false,
   wire: null, // the wire being dragged, if any
+  shownWire: null, // the same, ending on the part under the pointer
   history: new History(),
   events: new EventTarget(),
 
@@ -145,6 +146,7 @@ const app = {
       if (cell && !first) return; // drags only fill empty cells
       grid.set(x, y, this.makeCell(tool));
       settlePlaced(engine, [[x, y]]); // wires that end here join it
+      this.select(first && editable(tool) ? [x, y] : null); // Rotate now turns this one
       this.emit('place', tool);
     }
     engine.settle(now);
@@ -165,23 +167,51 @@ const app = {
   cancelStroke() {
     this.inStroke = false;
     if (this.wire) {
-      this.wire = null; // nothing was laid yet
+      this.wire = this.shownWire = null; // nothing was laid yet
       return;
     }
     if (this.history.current) this.restore(this.history.current);
   },
 
+  // Is this one of the cells the guide is asking for, with its tool in hand?
+  guided([x, y]) {
+    const s = moments.guide;
+    return !!s && s.tool === this.tool && s.todo.some((p) => p[0] === x && p[1] === y);
+  },
+
+  offDie(x, y) {
+    const d = activeContract() ? this.die : null;
+    return !!d && (x < d.x0 || x > d.x1 || y < d.y0 || y > d.y1);
+  },
+  // Aiming a hair over the edge of the die means the cell at its edge: a gate
+  // there stands tall enough to hide it.
+  snap([x, y]) {
+    const d = this.die;
+    if (!this.offDie(x, y) || this.tool === 'hand' || this.tool === 'erase') return [x, y];
+    const c = [Math.min(d.x1, Math.max(d.x0, x)), Math.min(d.y1, Math.max(d.y0, y))];
+    return Math.abs(c[0] - x) <= 1 && Math.abs(c[1] - y) <= 1 ? c : [x, y];
+  },
+
   // A wire being dragged: previewed by the view, laid on release.
   startWire(x, y) {
-    const d = activeContract() ? this.die : null;
-    const inside = (cx, cy) => !d || (cx >= d.x0 && cx <= d.x1 && cy >= d.y0 && cy <= d.y1);
+    const inside = (cx, cy) => !this.offDie(cx, cy);
     if (!inside(x, y)) toast('That is off the die. A bigger die is in the tech shop.');
     this.wire = new WireStroke(engine, this.tool, inside);
     this.wire.start(x, y);
+    this.shownWire = this.wire;
+  },
+  // Follow the pointer over the ground. Over a part's block, show the wire
+  // ending on that part; the stroke itself waits, so passing in front of a
+  // block doesn't bend it.
+  aimWire(x, y, part) {
+    this.shownWire = this.wire;
+    if (!part) return this.wire.move(x, y);
+    this.shownWire = this.wire.clone();
+    this.shownWire.move(...part);
   },
   layWire() {
-    const w = this.wire;
-    this.wire = null;
+    const w = this.shownWire;
+    this.wire = this.shownWire = null;
     if (!w || !w.lay()) return;
     engine.settle(performance.now());
     this.emit('place', w.type);
@@ -202,7 +232,9 @@ const app = {
   restore(data) {
     const live = new Map();
     for (const [k, c] of grid.cells) if (c.type === 'switch') live.set(k, c.on);
+    const card = challengeCard.folds();
     this.loadData(data, { fit: false });
+    if (card.id === challengeCard.id) challengeCard.fold(card); // undo leaves the card as it was
     for (const [k, on] of live) {
       const c = grid.cells.get(k);
       if (c && c.type === 'switch') c.on = on;
@@ -379,10 +411,14 @@ const app = {
     return true;
   },
 
-  // R: turn the selected part, else the part under the cursor, else the
-  // direction new parts are placed in.
+  // R: turn the part under the pointer, or the one about to go down there; with
+  // no pointer on the board (the Rotate button), the part just placed or
+  // picked. Only turning a part still to come changes the ones after it.
   rotate() {
-    if (this.selected && this.rotateAt(...this.selected)) return;
+    const placing = PLACEABLE.has(this.tool);
+    if (this.selected && !(placing && view.hover)) {
+      if (this.rotateAt(...this.selected)) return;
+    }
     if (view.hover && this.rotateAt(...view.hover)) return;
     this.defaults.dir = (this.defaults.dir + 1) & 3;
     view.ghost = { ...view.ghost, dir: this.defaults.dir };
@@ -425,7 +461,7 @@ const app = {
     if (!t) return;
     const s = SETTING[t.type];
     box.querySelector('.insp-name').textContent = t.cell ? partName(t.type) : `New ${partName(t.type)}`;
-    document.getElementById('rotate').hidden = !TYPES[t.type].directional;
+    document.getElementById('rotate').hidden = document.getElementById('insp-aim').hidden = !TYPES[t.type].directional;
     document.getElementById('value-group').hidden = !s;
     if (s) {
       const v = t.cell ? t.cell[s.prop] ?? s.def : this.defaults[s.prop];
@@ -451,7 +487,9 @@ const app = {
     view.ghost = { dir: this.defaults.dir, delay: this.defaults.delay, period: this.defaults.period, bit: this.defaults.bit };
     for (const b of document.querySelectorAll('button[data-tool]')) {
       b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
+      if (b.dataset.tool === tool && TYPES[tool]?.directional) b.append(toolAim);
     }
+    if (!TYPES[tool]?.directional) toolAim.remove();
     canvas.dataset.tool = tool;
     if (tool !== 'hand') this.select(null);
     else this.refreshInspector();
@@ -638,6 +676,23 @@ function refreshLocks() {
   const guide = k && career.guided && !career.done[k.id] && GUIDES[k.id];
   app.guide = guide && guideTools(guide).every((t) => vis.has(t)) ? guide : null;
   applyReveals();
+}
+
+// The little arrows on the tool button and by its name: which way the next part
+// (or the picked one) will face, as seen from the current camera.
+const toolAim = Object.assign(document.createElement('span'), { className: 'aim', innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h13M11 5l8 7-8 7"/></svg>' });
+let aimKey = '';
+function updateAim() {
+  const t = app.inspectorTarget();
+  const angle = (dir) => {
+    const [dx, dy] = DIRS[dir & 3];
+    const a = view.cellCenter(0, 0), b = view.cellCenter(dx, dy);
+    return Math.round((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI);
+  };
+  const next = angle(app.defaults.dir), here = angle(t?.cell ? t.cell.dir : app.defaults.dir);
+  if (aimKey === (aimKey = `${next} ${here}`)) return;
+  toolAim.style.setProperty('--aim', `${next}deg`);
+  document.getElementById('insp-aim').style.setProperty('--aim', `${here}deg`);
 }
 
 // Each frame: outline the guide's next cells, pulse its tool (or Check).
@@ -1148,7 +1203,10 @@ const founderDialog = {
     document.getElementById('fd-name').value = career.founder;
     document.getElementById('fd-title').textContent = first ? 'Found your chip company' : 'Your company';
     document.getElementById('fd-go').textContent = first ? 'Open for business' : 'Save';
+    document.getElementById('fd-reset').hidden = first;
+    this.askReset(false);
     this.renderOptions();
+    this.el.returnValue = ''; // or closing with Escape would save, like last time
     if (!this.el.open) this.el.showModal();
   },
   renderOptions() {
@@ -1184,6 +1242,38 @@ const founderDialog = {
     }
     drawAvatar(document.getElementById('fd-avatar'), this.draft, 128);
   },
+  // "Start over", asked for inside this dialog, with the save code first.
+  askReset(on) {
+    document.getElementById('fd-sure').hidden = !on;
+    document.getElementById('fd-foot').hidden = on;
+    this.el.querySelector('.fd-grid').hidden = on;
+    document.getElementById('fd-code').value = on ? exportCode(career) : '';
+    document.getElementById('fd-copy').textContent = 'Copy save code';
+    if (on) {
+      document.getElementById('fd-title').textContent = 'Start over?';
+      document.getElementById('fd-copy').focus();
+    }
+  },
+  reset() {
+    for (const k of Object.keys(career)) delete career[k];
+    Object.assign(career, newCareer());
+    for (const k of [SOLVED_KEY, OLD_SOLVED_KEY, BEST_KEY, DAILY_KEY]) {
+      try {
+        localStorage.removeItem(k);
+      } catch {
+        /* storage blocked: nothing was saved */
+      }
+    }
+    app.ipCells = app.chipIP = null;
+    saveCareer();
+    app.setTool('hand');
+    app.loadExample('gallery');
+    app.history.reset(app.boardData());
+    app.refreshHistory();
+    this.first = false; // closing now must not save the old name
+    this.el.addEventListener('close', () => home.show(), { once: true });
+    this.el.close('reset');
+  },
   save() {
     career.company = document.getElementById('fd-company').value.trim().slice(0, 40) || 'Brightfield Silicon';
     career.founder = document.getElementById('fd-name').value.trim().slice(0, 40) || 'Founder';
@@ -1197,6 +1287,19 @@ document.getElementById('founder').addEventListener('close', () => {
 });
 document.getElementById('founder').addEventListener('cancel', (e) => {
   if (founderDialog.first) e.preventDefault(); // name the company first
+});
+document.getElementById('fd-reset').addEventListener('click', () => founderDialog.askReset(true));
+document.getElementById('fd-keep').addEventListener('click', () => founderDialog.open(false));
+document.getElementById('fd-wipe').addEventListener('click', () => founderDialog.reset());
+document.getElementById('fd-copy').addEventListener('click', async (e) => {
+  const code = document.getElementById('fd-code');
+  code.select();
+  try {
+    await navigator.clipboard.writeText(code.value);
+    e.target.textContent = 'Copied ✓';
+  } catch {
+    e.target.textContent = 'Press Ctrl/⌘+C'; // it's selected
+  }
 });
 document.getElementById('edit-founder').addEventListener('click', () => founderDialog.open(false));
 document.getElementById('save-code').addEventListener('click', () => {
@@ -1309,7 +1412,7 @@ document.getElementById('board-btn').addEventListener('click', () => {
   const have = new Set([...ownedParts(career), 'gallery']);
   for (const b of examplesBox.children) {
     const ex = EXAMPLES.find((e) => e.id === b.dataset.example);
-    b.hidden = ex.id !== 'gallery' && ![...ex.build().grid.cells.values()].every((c) => have.has(c.type));
+    b.hidden = (ex.solves && !career.done[ex.solves]) || ex.id !== 'gallery' && ![...ex.build().grid.cells.values()].every((c) => have.has(c.type));
   }
   dialog.showModal();
 });
@@ -1396,6 +1499,18 @@ const challengeCard = {
     terms.hidden = !k;
     this.el.querySelector('.ch-summary').textContent = '';
     this.el.querySelector('.ch-details').replaceChildren();
+  },
+  // Which of its parts are open, to put back after an undo.
+  folds() {
+    const $ = (s) => this.el.querySelector(s);
+    return { id: this.id, folded: this.el.classList.contains('collapsed'), more: !$('.ch-moretext').hidden, hint: $('.ch-hint').open };
+  },
+  fold({ folded, more, hint }) {
+    const $ = (s) => this.el.querySelector(s);
+    this.el.classList.toggle('collapsed', folded);
+    $('.ch-moretext').hidden = !more;
+    $('#ch-more').setAttribute('aria-expanded', String(more));
+    $('.ch-hint').open = hint;
   },
   check() {
     const ch = this.level;
@@ -1712,7 +1827,8 @@ function frame() {
   // beat when paused so edits still animate.
   const windowMs = app.playing ? Math.min(600, interval * 0.8) : 420;
   updateGuide();
-  view.stroke = app.wire;
+  updateAim();
+  view.stroke = app.shownWire;
   view.render(now, windowMs);
   tickReadout.textContent = String(engine.tickCount);
   readout.update();

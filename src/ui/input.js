@@ -8,6 +8,8 @@
 // The Hand tool pans on drag and flips toggles on tap.
 // Traces and buses are drawn as a wire that is only laid when you let go
 // (src/core/wiring.js); other parts go down one per press.
+// A press that ends the opening flyover, or a tap that closes a tip, does only
+// that. You can still drag through a tip, or tap the cell the guide points at.
 import { TYPES } from '../core/engine.js';
 import { WIRE_TOOLS } from '../core/wiring.js';
 
@@ -43,7 +45,7 @@ export class Input {
   }
 
   down(e) {
-    this.view.skipFly?.(); // touching the board ends a level-intro flyover
+    const landed = this.view.skipFly?.(); // touching the board ends a level-intro flyover
     this.canvas.setPointerCapture(e.pointerId);
     const p = this.pos(e);
     this.pointers.set(e.pointerId, p);
@@ -60,6 +62,10 @@ export class Input {
       return;
     }
     if (this.pointers.size > 2) return;
+    if (landed) {
+      this.mode = 'ignore'; // the board just moved under the finger
+      return;
+    }
     this.start = p;
     this.last = p;
     this.moved = false;
@@ -74,7 +80,12 @@ export class Input {
       this.mode = 'pan';
       return;
     }
-    const cell = this.view.cellAt(...p);
+    const cell = this.app.snap(this.target(p));
+    if (e.dismissed && !this.app.guided(cell)) {
+      this.mode = 'pending';
+      this.pending = { cell, drop: true }; // paints only if it becomes a drag
+      return;
+    }
     if (e.pointerType === 'touch') {
       this.mode = 'pending';
       this.pending = { cell, timer: setTimeout(() => this.startPaint(), 120) };
@@ -82,6 +93,15 @@ export class Input {
     }
     this.lastCell = cell;
     this.startPaint(cell);
+  }
+
+  // What a screen point is aimed at: the ground cell, or the part whose block
+  // is in the way when the tool works on parts.
+  target(p) {
+    const { tool } = this.app;
+    const part = this.view.pick?.(...p);
+    if (part && (tool === 'hand' || tool === 'erase' || WIRE_TOOLS.has(tool) || this.view.engine.grid.get(...part).type === tool)) return part;
+    return this.view.cellAt(...p);
   }
 
   startPaint(cell = this.pending && this.pending.cell) {
@@ -99,9 +119,11 @@ export class Input {
   paintTo(p) {
     const [tx, ty] = this.view.cellAt(...p);
     const { app } = this;
-    if (app.wire) {
-      app.wire.move(tx, ty);
-    } else if (app.tool === 'erase' || (TYPES[app.tool]?.wire && !WIRE_TOOLS.has(app.tool))) {
+    const aim = this.target(p);
+    const part = aim[0] !== tx || aim[1] !== ty ? aim : null; // a block hiding the ground there
+    if (app.wire) return app.aimWire(tx, ty, part);
+    if (part && app.tool === 'erase') return app.applyTool('erase', ...part, false);
+    if (app.tool === 'erase' || (TYPES[app.tool]?.wire && !WIRE_TOOLS.has(app.tool))) {
       let [cx, cy] = this.lastCell;
       while (cx !== tx || cy !== ty) {
         if (Math.abs(tx - cx) >= Math.abs(ty - cy)) cx += Math.sign(tx - cx);
@@ -129,7 +151,7 @@ export class Input {
   move(e) {
     const p = this.pos(e);
     if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, p);
-    if (e.pointerType === 'mouse' || this.mode === 'paint') this.view.hover = this.view.cellAt(...p);
+    if (e.pointerType === 'mouse' || this.mode === 'paint') this.view.hover = this.app.snap(this.target(p));
 
     if (this.mode === 'gesture' && this.pointers.size >= 2) {
       const g = this.gestureState();
@@ -147,7 +169,7 @@ export class Input {
       this.gesture = g;
       return;
     }
-    if (!this.mode || e.pointerId !== [...this.pointers.keys()][0]) return;
+    if (!this.mode || this.mode === 'ignore' || e.pointerId !== [...this.pointers.keys()][0]) return;
     if (Math.hypot(p[0] - this.start[0], p[1] - this.start[1]) > 4) this.moved = true;
     if (this.mode === 'pending') {
       if (!this.moved) return;
@@ -177,7 +199,7 @@ export class Input {
     this.pointers.delete(e.pointerId);
     if (this.mode === 'pending') {
       // A quick tap: place it now (unless the touch was cancelled).
-      if (cancelled) this.clearPending();
+      if (cancelled || this.pending.drop) this.clearPending();
       else this.startPaint();
     }
     if (this.mode === 'gesture') {
@@ -195,7 +217,7 @@ export class Input {
       return;
     }
     if (wasPan && !this.moved && !cancelled && e.button === 0) {
-      const [x, y] = this.view.cellAt(...this.pos(e));
+      const [x, y] = this.target(this.pos(e));
       this.app.interact(x, y);
     }
     if (this.mode === 'paint') {

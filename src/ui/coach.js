@@ -27,6 +27,7 @@ export function createCoach({ app, seen, markSeen, ms = 4500 }) {
   let bubble = null, timer = 0, retry = 0;
   const close = (e) => {
     if (!bubble) return;
+    if (e?.type === 'pointerdown') e.dismissed = true; // the board reads this (input.js)
     const b = bubble;
     if (b.contains(e?.target)) {
       b.classList.add('going'); // keep the rest of this tap off what's below
