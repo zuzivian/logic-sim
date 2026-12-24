@@ -68,3 +68,19 @@ test('every mechanic bubble is keyed for migration, and old saves skip them', as
   migrate(fresh);
   assert.equal(fresh.seen.some((k) => k.startsWith('m:')), false);
 });
+
+test('sandbox: the parts gallery is built only from parts you own', async () => {
+  const { gallery } = await import('../src/core/examples.js');
+  const { ownedParts } = await import('../src/core/career.js');
+  const { Engine } = await import('../src/core/engine.js');
+  const types = (g) => new Set([...g.cells.values()].map((c) => c.type));
+  for (const owned of [[], ['gates'], ['bridge', 'timing'], SHOP.map((s) => s.id)]) {
+    const parts = ownedParts({ owned });
+    const { grid } = gallery(parts);
+    for (const t of types(grid)) assert.ok(parts.includes(t), `${owned}: shows ${t}`);
+    assert.ok(types(grid).has('nand') && grid.cells.size > 5);
+    if (owned.includes('gates')) assert.ok(types(grid).has('and') && types(grid).has('or') && types(grid).has('not'));
+    new Engine(grid).build(0);
+  }
+  assert.ok(!types(gallery().grid).has('nand'), 'the full board is unchanged');
+});

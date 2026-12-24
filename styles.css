@@ -487,7 +487,7 @@ button.wide { width: 100%; justify-content: center; border-color: var(--line); }
 /* Home: the campaign map */
 .home {
   position: fixed; inset: 0; z-index: 50; overflow-y: auto;
-  background: radial-gradient(1200px 600px at 20% -10%, #1d2233 0%, var(--bg) 60%);
+  background: radial-gradient(1200px 600px at 20% -10%, #1d2233 0%, var(--bg) 60%) var(--bg);
   padding: max(20px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
 }
 .home-inner { max-width: 880px; margin: 0 auto; }
@@ -610,7 +610,7 @@ body:not([data-view="3d"]) .hint.only3d, body[data-view="3d"] .hint.only2d { dis
   display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
   padding: 14px 22px; border-radius: 16px; max-width: min(520px, calc(100% - 32px));
   background: #12141ccc; border: 1px solid var(--line); backdrop-filter: blur(6px);
-  pointer-events: none; z-index: 4; opacity: 0;
+  z-index: 4; opacity: 0;
 }
 .level-banner.show { animation: banner 3.4s ease both; }
 .lb-kicker { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--amber); font-weight: 650; }
@@ -681,12 +681,12 @@ body:not([data-view="3d"]) .hint.only3d, body[data-view="3d"] .hint.only2d { dis
 @keyframes newglow { 0%, 100% { box-shadow: 0 0 0 0 #6ff0c000; } 50% { box-shadow: 0 0 0 4px #6ff0c055, 0 0 20px #6ff0c055; } }
 @keyframes badge { from { transform: scale(0.4); opacity: 0; } }
 /* transitions between HQ and the board */
-.home.enter { animation: homein 0.32s cubic-bezier(.2,.7,.3,1) both; }
+.home.enter .home-inner { animation: homein 0.32s cubic-bezier(.2,.7,.3,1) both; }
 .workspace.enter { animation: boardin 0.32s cubic-bezier(.2,.7,.3,1) both; }
 @keyframes homein { from { opacity: 0; transform: translateY(12px) scale(0.99); } }
 @keyframes boardin { from { opacity: 0.15; } }
 @media (prefers-reduced-motion: reduce) {
-  .home.enter, .workspace.enter, .is-new, .is-new::after { animation: none; }
+  .home.enter .home-inner, .workspace.enter, .is-new, .is-new::after { animation: none; }
 }
 @media (max-width: 520px) {
   .continue .c-demo { width: 110px; height: 44px; }
@@ -700,7 +700,7 @@ body:not([data-view="3d"]) .hint.only3d, body[data-view="3d"] .hint.only2d { dis
 
 /* One-time mechanic bubbles (src/ui/coach.js) */
 .coach {
-  position: fixed; z-index: 80; pointer-events: none; max-width: 220px;
+  position: fixed; z-index: 80; max-width: 220px;
   padding: 8px 12px; border-radius: 12px; background: var(--amber); color: #1a1406;
   font-weight: 700; font-size: 14px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
   animation: coachin 0.35s cubic-bezier(.2,.9,.3,1.3) both, coachbob 1.4s 0.35s ease-in-out infinite;
@@ -712,3 +712,10 @@ body:not([data-view="3d"]) .hint.only3d, body[data-view="3d"] .hint.only2d { dis
 @keyframes coachin { from { opacity: 0; transform: scale(0.7); } }
 @keyframes coachbob { 50% { transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .coach { animation: none; } }
+
+/* A card or tip tapped away: gone to the eye, but it still holds the tap. */
+.going { opacity: 0 !important; animation: none !important; transition: opacity 0.15s; }
+/* HQ stands alone: the board, its labels and the top bar's money are off. */
+body.at-home > .bar, body.at-home > .workspace { visibility: hidden; }
+#shop-sec.empty { display: none; }
+.c-pay s { opacity: 0.6; }

@@ -22,6 +22,7 @@ export const PALETTE = {
   knobOff: '#58607a',
   lampOff: '#2b3044',
   lampOn: '#ffd56b',
+  lampHot: '#fffbe6',
   erase: '#ff6b7a',
   hover: 'rgba(255, 255, 255, 0.35)',
   select: '#9db4ff',
@@ -566,11 +567,7 @@ export class View {
     } else if (c.type === 'lamp') {
       const glow = this.lampGlow(st, now, windowMs);
       if (glow > 0) {
-        const g = ctx.createRadialGradient(cx, cy, cs * 0.1, cx, cy, cs * 0.75);
-        g.addColorStop(0, `rgba(255, 213, 107, ${0.55 * glow})`);
-        g.addColorStop(1, 'rgba(255, 213, 107, 0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(cx - cs, cy - cs, cs * 2, cs * 2);
+        lampHalo(ctx, cx, cy, cs, glow);
       }
       ctx.beginPath();
       ctx.arc(cx, cy, cs * 0.32, 0, Math.PI * 2);
@@ -581,7 +578,7 @@ export class View {
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(cx, cy, cs * 0.22, 0, Math.PI * 2);
-      ctx.fillStyle = mix(P.lampOff, P.lampOn, glow);
+      ctx.fillStyle = mix(P.lampOff, P.lampHot, glow);
       ctx.fill();
     } else if (c.type === 'display') {
       this.drawDisplay(st ? st.value & 15 : null, sx, sy, cs);
@@ -801,6 +798,27 @@ export class View {
       }
     }
   }
+}
+
+// The light round a lit lamp: a wide halo and eight short rays, so a lit lamp
+// stands out from the lit trace feeding it even when the board is small.
+export function lampHalo(ctx, cx, cy, cs, glow) {
+  const g = ctx.createRadialGradient(cx, cy, cs * 0.2, cx, cy, cs);
+  g.addColorStop(0, `rgba(255, 213, 107, ${0.9 * glow})`);
+  g.addColorStop(0.5, `rgba(255, 213, 107, ${0.4 * glow})`);
+  g.addColorStop(1, 'rgba(255, 213, 107, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(cx - cs, cy - cs, cs * 2, cs * 2);
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) * Math.PI) / 4, x = Math.cos(a) * cs, y = Math.sin(a) * cs;
+    ctx.moveTo(cx + x * 0.6, cy + y * 0.6);
+    ctx.lineTo(cx + x * 0.84, cy + y * 0.84);
+  }
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(1.5, cs * 0.08);
+  ctx.strokeStyle = `rgba(255, 240, 200, ${0.9 * glow})`;
+  ctx.stroke();
 }
 
 // A 16 x 16 framebuffer drawn as a little monitor whose bottom-centre is (cx, by).

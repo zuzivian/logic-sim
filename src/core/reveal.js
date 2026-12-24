@@ -3,7 +3,7 @@
 // need no conversion. Locked things are never shown; a feature appears when
 // it first becomes useful, and `seen` remembers which ones have had their
 // one-time "new!" moment.
-import { CONTRACTS, SHOP, isOpen, missing, ownedParts } from './career.js';
+import { CONTRACTS, SHOP, isOpen, nextUnlock, ownedParts } from './career.js';
 
 export const shipped = (c) => Object.keys(c.done || {}).length;
 
@@ -46,14 +46,11 @@ export function offered(c) {
 }
 export const shippedContracts = (c) => CONTRACTS.filter((k) => c.done[k.id]);
 
-// The next contracts that are still locked: what the shop should offer.
-function wanted(c) {
-  const locked = CONTRACTS.filter((k) => !c.done[k.id] && !isOpen(c, k)).slice(0, 2);
-  return new Set(locked.flatMap((k) => missing(c, k)));
-}
+// What opens the next locked contract: always on offer in the shop.
+const wanted = (c) => new Set((nextUnlock(c)?.items || []).map((s) => s.id));
 
 // Shop items worth showing: not owned, prerequisites met, and either needed
-// by the next locked contracts or an optional upgrade whose time has come.
+// by the next locked contract or an optional upgrade whose time has come.
 export function visibleShop(c) {
   if (shipped(c) < 3 && openContracts(c).length) return []; // learn the basics first
   const want = wanted(c);

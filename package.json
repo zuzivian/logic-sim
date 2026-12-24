@@ -6,7 +6,7 @@
   "description": "A browser sandbox for building logic circuits on a grid.",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "test:ui": "node test/ui/smoke.cjs && node test/ui/wiring.cjs",
+    "test:ui": "node test/ui/smoke.cjs && node test/ui/wiring.cjs && node test/ui/hq.cjs",
     "gallery": "node scripts/build-gallery.mjs",
     "serve": "python3 -m http.server 8080",
     "sw": "node scripts/build-sw.mjs"

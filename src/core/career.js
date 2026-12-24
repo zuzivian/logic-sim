@@ -73,7 +73,7 @@ const ORDERS = {
   'full-adder': ['quill', ['bridge', 'die-m'], 'Full adder'],
   'adder-2': ['quill', ['bridge', 'die-m'], '2-bit adder'],
   blinker: ['lumen', ['timing'], 'Pattern blinker'],
-  'latch-build': ['harbor', [], 'Hold-on latch'],
+  'latch-build': ['harbor', ['gates'], 'Hold-on latch'],
   edge: ['harbor', ['memory'], 'Edge detector'],
   register: ['kestrel', ['memory', 'die-m'], '4-bit register'],
   'show-number': ['kestrel', ['bus'], '7-seg driver'],
@@ -102,8 +102,9 @@ const ORDERS = {
 };
 
 // NAND is universal: anything made of NOT, AND, OR and XOR can be rebuilt
-// from NANDs, so contracts never *need* the gate library. It just makes
-// small-area designs (and the area bonus) possible.
+// from NANDs, so most contracts don't *need* the gate library; it makes
+// small-area designs (and the area bonus) possible. The latch does ask for it:
+// from NANDs alone its wires have to loop right round the board.
 export const NAND_BUILDS = ['not', 'and', 'or', 'xor'];
 
 // Power par (output flips) from the reference solutions; see the tests.
@@ -173,16 +174,51 @@ export const benchLevel = (c) => Math.max(0, ...SHOP.filter((s) => c.owned.inclu
 export const missing = (c, contract) => contract.needs.filter((id) => !c.owned.includes(id));
 export const isOpen = (c, contract) => missing(c, contract).length === 0;
 
+// The cheapest shop items that open another contract, in buying order
+// (prerequisites first): { contract, items }. Null once nothing is locked.
+export function nextUnlock(c) {
+  let best = null;
+  for (const k of CONTRACTS) {
+    if (c.done[k.id] || isOpen(c, k)) continue;
+    const items = [];
+    const add = (id) => {
+      const item = SHOP.find((s) => s.id === id);
+      if (c.owned.includes(id) || items.includes(item)) return;
+      if (item.requires) add(item.requires);
+      items.push(item);
+    };
+    k.needs.forEach(add);
+    const cost = items.reduce((t, s) => t + s.cost, 0);
+    const rank = SHOP.indexOf(items[0]); // same price: the shop's order decides
+    if (!best || cost < best.cost || (cost === best.cost && rank < best.rank)) best = { contract: k, items, cost, rank };
+  }
+  return best;
+}
+
+// The one item to buy next when there is no contract left to take.
+export function nextBuy(c) {
+  if (CONTRACTS.some((k) => !c.done[k.id] && isOpen(c, k))) return null;
+  const u = nextUnlock(c);
+  return u && { item: u.items[0], contract: u.contract };
+}
+
+// What an item costs you now. With no contract left to earn from, the next
+// customer covers whatever you're short of, so nobody is ever stuck.
+export function priceOf(c, item) {
+  if (c.money >= item.cost) return item.cost;
+  return nextBuy(c)?.item === item ? c.money : item.cost;
+}
+
 export function canBuy(c, item) {
   if (c.owned.includes(item.id)) return false;
   if (item.requires && !c.owned.includes(item.requires)) return false;
-  return c.money >= item.cost;
+  return c.money >= priceOf(c, item);
 }
 
 export function buy(c, id) {
   const item = SHOP.find((s) => s.id === id);
   if (!item || !canBuy(c, item)) return false;
-  c.money -= item.cost;
+  c.money -= priceOf(c, item);
   c.owned.push(id);
   return true;
 }

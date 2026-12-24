@@ -10,7 +10,7 @@
 // The simulation engine is untouched; this only reads it, like the 2D view.
 import { DIRS, TYPES, nodeCell } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
-import { CELL, GATE_STYLE, PALETTE, drawPanel } from './view.js';
+import { CELL, GATE_STYLE, PALETTE, drawPanel, lampHalo } from './view.js';
 import { MOTES, drawGoalTag, drawGuide, drawStroke } from './fx.js';
 
 const ISO_PITCH = Math.atan(1 / Math.SQRT2); // 35.26°, true isometric
@@ -761,12 +761,7 @@ export class View3D {
       ctx.globalCompositeOperation = 'lighter';
       for (const [x, z, g] of this.glows) {
         const [sx, sy] = this.project(x, 0.5, z);
-        const r = cs * 0.9;
-        const grad = ctx.createRadialGradient(sx, sy, cs * 0.1, sx, sy, r);
-        grad.addColorStop(0, `rgba(255, 213, 107, ${0.4 * g})`);
-        grad.addColorStop(1, 'rgba(255, 213, 107, 0)');
-        ctx.fillStyle = grad;
-        ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
+        lampHalo(ctx, sx, sy, cs * 1.25, g);
       }
       ctx.globalCompositeOperation = 'source-over';
     }

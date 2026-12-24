@@ -1,6 +1,6 @@
 import { Grid } from './core/grid.js';
 import { Engine, TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, BUS_BITS, clampInt } from './core/engine.js';
-import { EXAMPLES } from './core/examples.js';
+import { EXAMPLES, gallery } from './core/examples.js';
 import { boardToData, dataToBoard, packBoard, unpackBoard, encodeCell, decodeCell } from './core/serialize.js';
 import { View } from './ui/view.js';
 import { View3D, webgl2Available } from './ui/view3d.js';
@@ -11,7 +11,7 @@ import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
 import { LEVELS, levelById } from './core/campaign.js';
 import {
-  CONTRACTS, CUSTOMERS, SHOP, NODES, IP_SLOTS, nodeLevel, hasIP, makeIP, contractById, newCareer, sanitize, ownedParts, isOpen, missing, canBuy, buy, deliver, dieSize, dieRect, benchLevel, exportCode, importCode,
+  CONTRACTS, CUSTOMERS, SHOP, NODES, IP_SLOTS, nextBuy, priceOf, nodeLevel, hasIP, makeIP, contractById, newCareer, sanitize, ownedParts, isOpen, missing, canBuy, buy, deliver, dieSize, dieRect, benchLevel, exportCode, importCode,
 } from './core/career.js';
 import { drawAvatar, AVATAR_OPTIONS } from './ui/avatar.js';
 import { assemble, disassemble } from './core/isa.js';
@@ -299,7 +299,8 @@ const app = {
 
   loadExample(id) {
     const ex = EXAMPLES.find((e) => e.id === id) || EXAMPLES[0];
-    const { grid: g, meta } = ex.build();
+    // the parts gallery shows only parts you own
+    const { grid: g, meta } = ex.id === 'gallery' ? gallery(ownedParts(career)) : ex.build();
     this.loadData(boardToData(g, meta));
     storage.autosave(this.boardData());
     this.commitHistory(); // loading is undoable
@@ -524,6 +525,7 @@ for (const ex of EXAMPLES) {
   const b = document.createElement('button');
   b.type = 'button';
   b.textContent = ex.name;
+  b.dataset.example = ex.id;
   b.addEventListener('click', () => {
     if (app.editedSinceLoad && grid.cells.size && !confirm('Replace this board? Save it first to keep it.')) return;
     app.loadExample(ex.id);
@@ -653,7 +655,7 @@ function announce() {
   for (const key of news) {
     const [kind, name] = key.split(':');
     const el = kind === 't' ? document.querySelector(`button[data-tool="${name}"]`) : document.querySelector(`[data-reveal="${name}"]`);
-    if (!el || el.hidden || !el.offsetParent) continue; // not on screen yet: announce it later
+    if (!el || el.hidden || !el.offsetParent || getComputedStyle(el).visibility === 'hidden') continue; // not on screen yet: announce it later
     el.classList.add('is-new');
     setTimeout(() => el.classList.remove('is-new'), 4200);
     career.seen.push(key);
@@ -727,6 +729,16 @@ function termsChips(k, d) {
     out.push(c);
   }
   return out;
+}
+// What the next shop item costs; the full price is struck out when the
+// customer covers part of it.
+function priceChips(item) {
+  const chip = Object.assign(document.createElement('span'), { className: 'chip pay' });
+  chip.innerHTML = '<span class="coin-dot" aria-hidden="true"></span>';
+  const now = priceOf(career, item);
+  if (now < item.cost) chip.append(Object.assign(document.createElement('s'), { textContent: item.cost.toLocaleString('en-US') }), ' ');
+  chip.append(now.toLocaleString('en-US'));
+  return [chip];
 }
 // A pin's setting 0-7 picks its side and kind: back, left, right, front;
 // 0-3 carry a bit, 4-7 a bus.
@@ -826,6 +838,7 @@ function milestone(text) {
   else document.getElementById('stage').append(el);
   el.querySelector('.ms-text').textContent = text;
   drawAvatar(el.querySelector('canvas'), career.avatar, 56);
+  el.classList.remove('going');
   el.hidden = false;
   clearTimeout(milestone.timer);
   milestone.timer = setTimeout(() => (el.hidden = true), 3600);
@@ -855,11 +868,26 @@ function banner(kicker, title, text) {
   bannerEl.querySelector('.lb-title').textContent = title;
   bannerEl.querySelector('.lb-text').textContent = text;
   bannerEl.hidden = false;
-  bannerEl.classList.remove('show', 'solved');
+  bannerEl.classList.remove('show', 'solved', 'going');
   void bannerEl.offsetWidth; // restart the animation
   bannerEl.classList.add('show');
   clearTimeout(banner.timer);
   banner.timer = setTimeout(() => (bannerEl.hidden = true), 3400);
+}
+// Tapping one of these cards puts it away. The card keeps the whole tap (it
+// goes once the click has landed), so nothing underneath is pressed.
+for (const id of ['level-banner', 'milestone', 'toast']) {
+  const el = document.getElementById(id);
+  el.addEventListener('pointerdown', (e) => {
+    if (e.target instanceof HTMLInputElement) return; // the link to copy
+    if (id === 'level-banner') view.skipFly?.();
+    el.classList.add('going');
+    setTimeout(() => {
+      if (!el.classList.contains('going')) return; // it has news again
+      el.classList.remove('going');
+      el.hidden = true;
+    }, 300);
+  });
 }
 // The solve moment: lamps burst, a banner with the stars, and a chime if sound is on.
 function celebrate(stars, text, kicker = 'Solved', of = 3) {
@@ -909,6 +937,13 @@ const home = {
     if (fresh) playLevel(id);
     else app.fit();
   },
+  buy(item) {
+    if (!buy(career, item.id)) return;
+    saveCareer();
+    this.render();
+    refreshLocks();
+    milestone(item.node ? `${item.name.replace(' process', '')} process!` : `${item.name} unlocked!`);
+  },
   render() {
     const today = localDate();
     const solvedDaily = dailySolved();
@@ -929,19 +964,22 @@ const home = {
     // The one big button: the next contract (or the shop, when that's what's next).
     const open = offered(career);
     const next = open[0];
-    const blocked = !next && CONTRACTS.find((k) => !career.done[k.id] && !isOpen(career, k));
+    const get = nextBuy(career); // set only when no contract is left to take
+    const short = get && career.money < get.item.cost;
     const cont = document.getElementById('continue');
     const cdemo = cont.querySelector('.c-demo');
-    cdemo.dataset.demo = next ? next.id : '';
-    cdemo.hidden = !next;
-    cont.querySelector('.c-kicker').textContent = next ? CUSTOMERS[next.customer].name : blocked ? 'Shop' : 'Done!';
-    cont.querySelector('.c-title').textContent = next ? next.order : blocked ? `Get ${shopName(missing(career, blocked)[0])}` : 'All shipped';
+    const goal = next || get?.contract; // the preview shows what you'll be building
+    cdemo.dataset.demo = goal ? goal.id : '';
+    cdemo.hidden = !goal;
+    cont.dataset.next = next ? 'contract' : get ? 'buy' : 'done';
+    cont.querySelector('.c-kicker').textContent = next ? CUSTOMERS[next.customer].name : short ? `${CUSTOMERS[get.contract.customer].name} pays the rest` : get ? 'Shop' : 'Done!';
+    cont.querySelector('.c-title').textContent = next ? next.order : get ? `Get ${get.item.name}` : 'All shipped';
     const pay = cont.querySelector('.c-pay');
-    pay.replaceChildren(...(next ? termsChips(next, null) : []));
-    cont.setAttribute('aria-label', next ? `Next contract: ${CUSTOMERS[next.customer].name}, ${next.order}. Pays ${money(next.base)}.` : cont.textContent);
+    pay.replaceChildren(...(next ? termsChips(next, null) : get ? priceChips(get.item) : []));
+    cont.setAttribute('aria-label', next ? `Next contract: ${CUSTOMERS[next.customer].name}, ${next.order}. Pays ${money(next.base)}.` : get ? `Buy ${get.item.name} for ${money(priceOf(career, get.item))}. Opens ${get.contract.order}.` : cont.textContent);
     cont.onclick = () => {
       if (next) this.play(next.id);
-      else if (blocked) document.getElementById('shop-sec').scrollIntoView({ behavior: 'smooth' });
+      else if (get) this.buy(get.item);
       else document.getElementById('daily-btn').click();
     };
 
@@ -985,7 +1023,10 @@ const home = {
     // Shop: only what you can buy next. Descriptions live in the tooltip.
     const shop = document.getElementById('shop');
     shop.replaceChildren();
-    for (const item of visibleShop(career)) {
+    // When the big button is a purchase, the shop holds only extras you can afford.
+    const extras = visibleShop(career).filter((s) => !get || (s !== get.item && canBuy(career, s)));
+    document.getElementById('shop-sec').classList.toggle('empty', !extras.length);
+    for (const item of extras) {
       const card = el('div', 'card s-card');
       const title = el('span', 'k-title');
       const price = el('span', 'price');
@@ -998,13 +1039,7 @@ const home = {
       btn.disabled = !canBuy(career, item);
       btn.dataset.buy = item.id;
       btn.setAttribute('aria-label', `Buy ${item.name} for ${money(item.cost)}. ${item.desc}`);
-      btn.addEventListener('click', () => {
-        if (!buy(career, item.id)) return;
-        saveCareer();
-        this.render();
-        refreshLocks();
-        milestone(item.node ? `${item.name.replace(' process', '')} process!` : `${item.name} unlocked!`);
-      });
+      btn.addEventListener('click', () => this.buy(item));
       card.append(title, btn);
       shop.append(card);
     }
@@ -1167,7 +1202,11 @@ document.getElementById('save-code').addEventListener('click', () => {
 });
 document.getElementById('home-btn').addEventListener('click', () => home.show());
 document.getElementById('go-sandbox').addEventListener('click', () => {
-  if (app.meta.challenge) app.loadExample('gallery'); // leave the level; the sandbox starts on the example board
+  // Leave the level; the sandbox starts on the example board. An untouched
+  // full gallery from an older save is swapped too (it showed locked parts).
+  const full = gallery().grid.cells;
+  const untouched = grid.cells.size === full.size && [...grid.cells].every(([k, c]) => full.get(k)?.type === c.type);
+  if (app.meta.challenge || untouched) app.loadExample('gallery');
   home.hide();
 });
 const soundBtn = document.getElementById('sound-toggle');
@@ -1246,6 +1285,12 @@ saveName.addEventListener('keydown', (e) => {
 });
 document.getElementById('board-btn').addEventListener('click', () => {
   renderSaves();
+  // examples built from parts you haven't unlocked stay hidden
+  const have = new Set([...ownedParts(career), 'gallery']);
+  for (const b of examplesBox.children) {
+    const ex = EXAMPLES.find((e) => e.id === b.dataset.example);
+    b.hidden = ex.id !== 'gallery' && ![...ex.build().grid.cells.values()].every((c) => have.has(c.type));
+  }
   dialog.showModal();
 });
 function clearBoard() {
@@ -1274,6 +1319,7 @@ function toast(msg, link) {
     toastEl.append(input);
     setTimeout(() => input.select(), 0);
   }
+  toastEl.classList.remove('going');
   toastEl.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (toastEl.hidden = true), link ? 12000 : 2600);
@@ -1745,7 +1791,10 @@ boot().then(() => {
   app.history.reset(app.boardData());
   app.refreshHistory();
   if (!app.bootedFromShare) home.show(); // company HQ is the front door
-  else refreshLocks();
+  else {
+    document.body.classList.remove('at-home');
+    refreshLocks();
+  }
 });
 requestAnimationFrame(frame);
 animateDemos((id) => contractById(id), matchMedia('(prefers-reduced-motion: reduce)').matches);
