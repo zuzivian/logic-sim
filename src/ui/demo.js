@@ -153,5 +153,6 @@ export function animateDemos(getContract, reduced) {
     }
   };
   tick();
-  return setInterval(tick, reduced ? 4000 : 900);
+  setInterval(tick, reduced ? 4000 : 900);
+  return tick;
 }

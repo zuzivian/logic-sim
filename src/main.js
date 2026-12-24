@@ -2,7 +2,7 @@ import { Grid } from './core/grid.js';
 import { Engine, TYPES, DELAY_MAX, PERIOD_MIN, PERIOD_MAX, BUS_BITS, clampInt } from './core/engine.js';
 import { EXAMPLES, gallery } from './core/examples.js';
 import { boardToData, dataToBoard, packBoard, unpackBoard, encodeCell, decodeCell } from './core/serialize.js';
-import { View } from './ui/view.js';
+import { View, isCaption } from './ui/view.js';
 import { View3D, webgl2Available } from './ui/view3d.js';
 import { Moments, goalCells, chime, sound } from './ui/fx.js';
 import { Input } from './ui/input.js';
@@ -262,14 +262,24 @@ const app = {
   },
 
   // Fit the board below any overlay cards in the top-left corner.
-  // What "fit" frames: the board, and in a contract the whole die outline.
+  // What "fit" frames: the board; in a contract, the small die's area round
+  // the order (all of it on a small die). A bigger die is there to pan into,
+  // so buying one doesn't shrink everything.
   fitBounds() {
     const b = grid.bounds();
     const d = view.die;
     if (!d) return b;
-    const u = { minX: d.x0, maxX: d.x1, minY: d.y0, maxY: d.y1 };
-    if (!b) return u;
-    return { minX: Math.min(b.minX, u.minX), maxX: Math.max(b.maxX, u.maxX), minY: Math.min(b.minY, u.minY), maxY: Math.max(b.maxY, u.maxY) };
+    const s = this.dieView;
+    const u = { minX: s.x0, maxX: s.x1, minY: s.y0, maxY: s.y1 };
+    for (const [k, c] of grid.cells) {
+      if (c.type === 'label' && isCaption(c)) continue; // not drawn here
+      const [x, y] = k.split(',').map(Number);
+      u.minX = Math.min(u.minX, Math.max(d.x0, x - 1), x);
+      u.maxX = Math.max(u.maxX, Math.min(d.x1, x + 1), x);
+      u.minY = Math.min(u.minY, Math.max(d.y0, y - 1), y);
+      u.maxY = Math.max(u.maxY, Math.min(d.y1, y + 1), y);
+    }
+    return u;
   },
   fit() {
     const stage = canvas.getBoundingClientRect();
@@ -604,6 +614,7 @@ function refreshLocks() {
     app.starterTypes = [...new Set([...g.cells.values()].map((c) => c.type))];
     app.fixed = new Set([...g.cells].filter(([, c]) => FIXED_TYPES.has(c.type)).map(([key]) => key));
     app.die = dieRect(g.bounds(), dieSize(career), nodeLevel(career));
+    app.dieView = dieRect(g.bounds(), 0); // the part of it that fit() frames
   }
   // Only tools you can use are shown: owned, introduced, or given by the customer.
   const vis = visibleTools(career, k ? app.starterTypes : []);
@@ -637,7 +648,11 @@ function updateGuide() {
   if (target === guideKey) return;
   for (const e of document.querySelectorAll('.guide-pulse')) e.classList.remove('guide-pulse');
   guideKey = target;
-  if (target) document.querySelector(target)?.classList.add('guide-pulse');
+  const el = target && document.querySelector(target);
+  if (el) {
+    el.classList.add('guide-pulse');
+    el.scrollIntoView({ block: 'nearest', inline: 'center' }); // the parts dock scrolls on a phone
+  }
 }
 
 // Progressive disclosure: show each feature only once it's been earned, and
@@ -664,6 +679,7 @@ function announce() {
   if (changed) saveCareer();
   coach?.check();
 }
+let drawDemos = null; // set once the page is up
 let coach = null; // created once the app object exists (below)
 
 // The coin counters tick up to the balance.
@@ -859,7 +875,8 @@ function playLevel(id) {
   if (flies) view.flyover(goals, now);
   moments.showGoals(goals, now, flies ? 300 : 0);
   const k = contractById(id);
-  if (k) banner(`New contract · ${CUSTOMERS[k.customer].name}`, k.order, ch.brief);
+  // a long brief waits behind "?"
+  if (k) banner(CUSTOMERS[k.customer].name, k.order, ch.brief.split(' ').length <= 10 ? ch.brief : '');
   else banner(ch.daily ? 'Puzzle of the day' : `Level ${ch.number} of ${LEVELS.length}`, ch.name, ch.brief);
 }
 const bannerEl = document.getElementById('level-banner');
@@ -892,7 +909,7 @@ for (const id of ['level-banner', 'milestone', 'toast']) {
 // The solve moment: lamps burst, a banner with the stars, and a chime if sound is on.
 function celebrate(stars, text, kicker = 'Solved', of = 3) {
   moments.burst(goalCells(grid), performance.now());
-  banner(kicker, stars ? `${'★'.repeat(stars)}${'☆'.repeat(Math.max(0, of - stars))}` : '★', text);
+  banner(kicker, stars || contractById(app.meta?.challenge) ? `${'★'.repeat(stars)}${'☆'.repeat(Math.max(0, of - stars))}` : '★', text);
   bannerEl.classList.add('solved');
   chime(stars || 1);
 }
@@ -945,6 +962,7 @@ const home = {
     milestone(item.node ? `${item.name.replace(' process', '')} process!` : `${item.name} unlocked!`);
   },
   render() {
+    requestAnimationFrame(() => drawDemos?.()); // no blank previews on the way in
     const today = localDate();
     const solvedDaily = dailySolved();
     const n = streak(solvedDaily, today);
@@ -1429,15 +1447,14 @@ const challengeCard = {
       const next = CONTRACTS.find((c) => !career.done[c.id] && isOpen(career, c));
       const btn = this.el.querySelector('#ch-next');
       btn.hidden = false;
-      btn.textContent = next ? `Next: ${next.order} →` : 'Back to HQ →';
+      btn.textContent = next ? 'Next →' : 'HQ →';
+      btn.title = next ? next.order : 'Back to HQ';
       btn.dataset.next = next ? next.id : '';
-      celebrate(met.length, res.paid ? `+${money(res.paid)}` : 'No new bonus', 'Shipped', Object.keys(k.targets).length);
+      celebrate(met.length, res.paid ? `+${money(res.paid)}` : 'No new bonus', first ? 'First customer!' : 'Shipped', Object.keys(k.targets).length);
       applyReveals(); // the coin counter (and other new things) may appear now
       coinBurst(document.getElementById('ch-check'));
       setTimeout(() => setMoney(), 500);
       this.el.querySelector('.ch-terms').replaceChildren(...termsChips(k, career.done[k.id]));
-      if (first) milestone(`${cust} is your first customer! ${money(res.paid)} in the bank.`);
-      else if (res.paid) toast(`${cust} paid ${money(res.paid)}. Balance ${money(career.money)}.`);
       return;
     }
     if (r.pass) {
@@ -1797,7 +1814,7 @@ boot().then(() => {
   }
 });
 requestAnimationFrame(frame);
-animateDemos((id) => contractById(id), matchMedia('(prefers-reduced-motion: reduce)').matches);
+drawDemos = animateDemos((id) => contractById(id), matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 // Exposed for debugging and automated screenshots.
 window.sparkloom = {

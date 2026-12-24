@@ -69,7 +69,7 @@ const ORDERS = {
   or: ['orchard', [], 'Either-sensor wake-up'],
   'xor-build': ['quill', ['bridge', 'die-m'], 'Odd-one-out detector'],
   'not-without-not': ['quill', ['xor'], 'Inverter from parts'],
-  'half-adder': ['quill', ['bridge'], 'Half adder'],
+  'half-adder': ['quill', ['xor', 'bridge'], 'Half adder'],
   'full-adder': ['quill', ['bridge', 'die-m'], 'Full adder'],
   'adder-2': ['quill', ['bridge', 'die-m'], '2-bit adder'],
   blinker: ['lumen', ['timing'], 'Pattern blinker'],

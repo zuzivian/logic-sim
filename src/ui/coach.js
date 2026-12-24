@@ -3,7 +3,7 @@
 // and goes on any tap. A tap on the bubble itself only closes it.
 
 export const COACH = [
-  { key: 'wire', sel: 'button[data-tool="trace"]', text: 'Click cells to lay wire', when: (app) => app.meta?.challenge === 'wire' },
+  { key: 'wire', sel: 'button[data-tool="trace"]', text: 'Drag from A to Q', when: (app) => app.meta?.challenge === 'wire' },
   { key: 'gate', sel: 'button[data-tool="nand"]', text: 'NAND: off when both on' },
   { key: 'switch', sel: 'button[data-tool="hand"]', text: 'Hand: tap toggles to flip' },
   { key: 'lamp', sel: 'button[data-tool="lamp"]', text: 'Lamps glow when powered' },

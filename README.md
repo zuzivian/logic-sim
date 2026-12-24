@@ -189,8 +189,11 @@ shipped work. Every company in the game is invented.
   its examples show only parts you own or have unlocked. The order's own
   toggles, lamps, displays and labels are fixed: Erase and Delete leave them
   alone.
-- **Framing**: in 3D, opening a contract, or pressing **F**, shows the whole
-  die at the standard angle. The fit avoids the cards, the hint line and the
+- **Framing**: in 3D, opening a contract, or pressing **F**, frames the order at
+  the standard angle: the whole small die, or that much of a bigger one, which
+  you can pan into. On a tall screen the standard angle looks steeply down the
+  length of the die, inputs at the top, so its cells are big enough for a
+  finger. The fit avoids the cards, the hint line and the
   camera buttons, and uses the space beside the contract card on short, wide
   windows. After a turn or orbit, the board comes back on screen if it left;
   a zoom you chose yourself is kept.
@@ -329,7 +332,8 @@ router as the CPU.
 
 ### Level intros and the solve moment
 
-Opening a level shows a banner with its name and brief, and floating **GOAL**
+Opening a level shows a banner with its name (and its brief, if that's
+short), and floating **GOAL**
 tags over the lamps it wants lit. In 3D the camera starts close on those lamps
 at a low angle, holds for a beat, then glides out to the whole board. Touching
 the board or scrolling skips it. Shipping a contract (or solving any level) lights the goal lamps, throws

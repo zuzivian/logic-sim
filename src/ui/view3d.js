@@ -10,10 +10,15 @@
 // The simulation engine is untouched; this only reads it, like the 2D view.
 import { DIRS, TYPES, nodeCell } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
-import { CELL, GATE_STYLE, PALETTE, drawPanel, lampHalo } from './view.js';
+import { CELL, GATE_STYLE, PALETTE, drawPanel, lampHalo, isCaption } from './view.js';
 import { MOTES, drawGoalTag, drawGuide, drawStroke } from './fx.js';
 
 const ISO_PITCH = Math.atan(1 / Math.SQRT2); // 35.26°, true isometric
+// The standard angles. A tall screen looks steeply down the length of the die,
+// inputs at the top and outputs at the bottom: the whole die still fits, and
+// its cells are big enough for a finger.
+const ISO = { yaw: Math.PI / 4, pitch: ISO_PITCH }; // A on the left, Q on the right, as the level is drawn
+const TALL = { yaw: Math.PI / 2, pitch: 1.05 };
 const QUALITY_LEVELS = [1, 0.75, 0.5, 0.375];
 const MAX_STEP_MS = 45;
 const SPARK_SPEED = 2.2;
@@ -159,8 +164,9 @@ export class View3D {
     this.zoom = 1;
     this.tx = 0; // camera target on the ground, in cells
     this.tz = 0;
-    this.yaw = Math.PI / 4;
-    this.pitch = ISO_PITCH;
+    this.home = ISO; // the standard angle for this screen shape
+    this.yaw = this.home.yaw;
+    this.pitch = this.home.pitch;
     this.anim = null; // camera easing toward a snapped angle
     this._ox = 0;
     this._oy = 0;
@@ -291,6 +297,13 @@ export class View3D {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2) * (this.quality ?? 1);
     this.w = r.width;
     this.h = r.height;
+    const home = this.h > this.w * 1.2 ? TALL : ISO;
+    if (this.w > 1 && home !== this.home) {
+      this.home = home; // turned the phone: start again from its standard angle
+      this.fly = null;
+      this.resetAngle();
+      if (this.lastFit) this.fit(this.lastFit.bounds, this.lastFit.pad, this.lastFit.top, this.lastFit.bottom, this.lastFit.left);
+    }
     for (const cv of [this.canvas, this.glCanvas]) {
       cv.width = Math.max(1, Math.round(r.width * this.dpr));
       cv.height = Math.max(1, Math.round(r.height * this.dpr));
@@ -381,7 +394,8 @@ export class View3D {
     this.tz += a[1] - b[1];
   }
 
-  // Free orbit (radians); `snapIso` eases to the nearest isometric angle.
+  // Free orbit (radians); `snapIso` eases to the nearest quarter turn of the
+  // standard angle.
   orbit(dyaw, dpitch) {
     this.anim = null;
     this.yaw += dyaw;
@@ -392,20 +406,20 @@ export class View3D {
   // Pinch-twists skip it: the fingers are already placing the view.
   snapIso(turn = 0, contain = true) {
     const q = Math.PI / 2;
-    const yaw = Math.round((this.yaw - Math.PI / 4) / q + turn) * q + Math.PI / 4;
-    this.anim = { from: [this.yaw, this.pitch], to: [yaw, ISO_PITCH], t0: performance.now(), ms: 320, contain };
+    const yaw = Math.round((this.yaw - this.home.yaw) / q + turn) * q + this.home.yaw;
+    this.anim = { from: [this.yaw, this.pitch], to: [yaw, this.home.pitch], t0: performance.now(), ms: 320, contain };
   }
 
-  // Back to the standard isometric angle at once (new contract, F to fit).
+  // Back to the standard angle at once (new contract, F to fit).
   resetAngle() {
     this.anim = null;
-    this.yaw = Math.PI / 4; // A on the left, Q on the right, as the level is drawn
-    this.pitch = ISO_PITCH;
+    this.yaw = this.home.yaw;
+    this.pitch = this.home.pitch;
   }
 
   topDown() {
     const top = this.pitch > 1.3;
-    this.anim = { from: [this.yaw, this.pitch], to: [top ? this.yaw : Math.round(this.yaw / (Math.PI / 2)) * (Math.PI / 2), top ? ISO_PITCH : 1.45], t0: performance.now(), ms: 320 };
+    this.anim = { from: [this.yaw, this.pitch], to: [top ? this.yaw : Math.round(this.yaw / (Math.PI / 2)) * (Math.PI / 2), top ? this.home.pitch : 1.45], t0: performance.now(), ms: 320 };
   }
 
   // The zoom at which `bounds` (plus `pad` cells) fits a w×h area at the
@@ -776,16 +790,19 @@ export class View3D {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const [k, c] of this.engine.grid.cells) {
-      if (c.type !== 'label') continue;
+      if (c.type !== 'label' || (this.die && isCaption(c))) continue;
       const [x, y] = parseKey(k);
       if (!visible(x, y)) continue;
       const [sx, sy] = this.project(x + 0.5, 0.02, y + 0.5);
       ctx.font = `600 ${Math.max(10, cs * 0.42)}px ui-sans-serif, system-ui, sans-serif`;
       ctx.lineWidth = 3;
       ctx.strokeStyle = PALETTE.bg;
-      ctx.strokeText(c.text || '', sx, sy);
+      // keep a long note on screen while its cell is
+      const half = ctx.measureText(c.text || '').width / 2 + 6;
+      const tx = sx > 0 && sx < this.w && half * 2 < this.w ? Math.min(this.w - half, Math.max(half, sx)) : sx;
+      ctx.strokeText(c.text || '', tx, sy);
       ctx.fillStyle = PALETTE.labelText;
-      ctx.fillText(c.text || '', sx, sy);
+      ctx.fillText(c.text || '', tx, sy);
     }
     const quad = (x, y, color, width) => {
       const p = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]].map(([a, b]) => this.project(a, 0.01, b));

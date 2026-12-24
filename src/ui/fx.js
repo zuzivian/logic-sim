@@ -143,9 +143,16 @@ export function drawGuide(ctx, guide, now, corners, center, scale = 1, reduced =
     ctx.stroke();
   });
   ctx.setLineDash([]);
-  // the hand: a rounded pointer bobbing toward the next cell
-  const [hx, hy] = center(...guide.todo[0]);
-  const bob = reduced ? 0 : Math.abs(Math.sin(now / 300)) * 8 * scale;
+  // the hand: for a wire it slides along the cells to drag over, otherwise it
+  // bobs toward the next cell
+  let run = 1;
+  if (guide.tool === 'trace') while (run < guide.todo.length && Math.abs(guide.todo[run][0] - guide.todo[run - 1][0]) + Math.abs(guide.todo[run][1] - guide.todo[run - 1][1]) === 1) run++;
+  const slides = run > 1 && !reduced;
+  const t = slides ? Math.min(run - 1, ((now / 1000) % (run / 7 + 0.9)) * 7) : 0;
+  const i0 = Math.floor(t), i1 = Math.min(run - 1, i0 + 1);
+  const a = center(...guide.todo[i0]), b = center(...guide.todo[i1]);
+  const hx = a[0] + (b[0] - a[0]) * (t - i0), hy = a[1] + (b[1] - a[1]) * (t - i0);
+  const bob = reduced || slides ? 0 : Math.abs(Math.sin(now / 300)) * 8 * scale;
   const s = 20 * scale;
   ctx.translate(hx + s * 0.4, hy + s * 0.4 + bob);
   ctx.rotate(-0.5);
