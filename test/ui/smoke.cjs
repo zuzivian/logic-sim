@@ -164,16 +164,40 @@ async function touch(page, cdp, frames) {
     await page.dispatchEvent('#speed', 'input');
     await page.waitForTimeout(2500);
     await page.click('#step'); // pause so the state holds still
-    const value = await page.evaluate(() => window.sparkloom.engine.compAt(13, 3).value);
+    // The counter ripples: 3 shows 2, then 0, on its way to 4. Step on until it
+    // has held a value for a few ticks, and share that.
+    const value = await page.evaluate(() => {
+      const { engine } = window.sparkloom;
+      const shown = () => engine.compAt(13, 3).value;
+      for (let last = shown(), held = 0; held < 3; ) {
+        engine.tick(performance.now());
+        held = shown() === last ? held + 1 : 0;
+        last = shown();
+      }
+      return shown();
+    });
     await page.click('#share');
     await page.waitForTimeout(300);
     const link = await page.evaluate(() => navigator.clipboard.readText());
     check(/#b=1[A-Za-z0-9_-]+$/.test(link), `share: link made (${link.length} chars)`);
     const other = await open(browser, link, VIEWPORTS[0].opts);
     await other.page.click('#play'); // pause right away
+    // It ran for a moment before the pause. So the original, run on from the
+    // shared moment, must pass through exactly its state: every part's memory,
+    // not just the digit.
+    const snap = (p) => p.evaluate(() => JSON.stringify([...window.sparkloom.engine.snapshotState()].sort()));
+    const resumed = await snap(other.page);
     const v2 = await other.page.evaluate(() => window.sparkloom.engine.compAt(13, 3).value);
+    const ran = await page.evaluate((want) => {
+      const { engine } = window.sparkloom;
+      for (let n = 0; n <= 60; n++) {
+        if (JSON.stringify([...engine.snapshotState()].sort()) === want) return n;
+        engine.tick(performance.now());
+      }
+      return -1;
+    }, resumed);
     const tps = await other.page.evaluate(() => window.sparkloom.app.tps);
-    check(Math.abs(v2 - value) <= 1, `share: counter resumes at ${value} (got ${v2})`);
+    check(value > 0 && ran >= 0, `share: counter resumes from ${value} and keeps count (shows ${v2}, ${ran} ticks on)`);
     check(tps === 7, 'share: tick speed travels with the link');
     await other.ctx.close();
     await ctx.close();
