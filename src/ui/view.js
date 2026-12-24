@@ -3,7 +3,7 @@
 // sparks that drift along live traces so current visibly "flows".
 import { DIRS, TYPES, nodeCell } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
-import { MOTES, drawGoalTag, drawGuide } from './fx.js';
+import { MOTES, drawGoalTag, drawGuide, drawStroke } from './fx.js';
 
 export const CELL = 32; // world units per cell at zoom 1
 
@@ -348,6 +348,7 @@ export class View {
     this.drawSelection();
     this.drawHover(now, windowMs);
     this.drawMoments(now);
+    drawStroke(ctx, this.stroke, now, (x, y) => [x * cs + this.ox, y * cs + this.oy], cs, this.reducedMotion);
   }
 
   // Framebuffer screens: a 16 x 16 panel standing above each screen part.

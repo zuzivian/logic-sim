@@ -6,6 +6,10 @@
 // a pinch doesn't drop a part; a stroke begun just before a second finger
 // lands is rolled back.
 // The Hand tool pans on drag and flips toggles on tap.
+// Traces and buses are drawn as a wire that is only laid when you let go
+// (src/core/wiring.js); other parts go down one per press.
+import { TYPES } from '../core/engine.js';
+import { WIRE_TOOLS } from '../core/wiring.js';
 
 export class Input {
   constructor(canvas, view, app) {
@@ -87,7 +91,25 @@ export class Input {
     this.lastCell = cell;
     this.strokeAt = performance.now();
     this.app.beginStroke();
-    this.app.applyTool(this.app.tool, cell[0], cell[1], true);
+    if (WIRE_TOOLS.has(this.app.tool)) this.app.startWire(cell[0], cell[1]);
+    else this.app.applyTool(this.app.tool, cell[0], cell[1], true);
+  }
+
+  // Follow the pointer to a screen point with whatever is being drawn.
+  paintTo(p) {
+    const [tx, ty] = this.view.cellAt(...p);
+    const { app } = this;
+    if (app.wire) {
+      app.wire.move(tx, ty);
+    } else if (app.tool === 'erase' || (TYPES[app.tool]?.wire && !WIRE_TOOLS.has(app.tool))) {
+      let [cx, cy] = this.lastCell;
+      while (cx !== tx || cy !== ty) {
+        if (Math.abs(tx - cx) >= Math.abs(ty - cy)) cx += Math.sign(tx - cx);
+        else cy += Math.sign(ty - cy);
+        app.applyTool(app.tool, cx, cy, false);
+      }
+    }
+    this.lastCell = [tx, ty];
   }
 
   clearPending() {
@@ -142,16 +164,10 @@ export class Input {
       this.view.oy += p[1] - this.last[1];
       this.canvas.style.cursor = 'grabbing';
     } else if (this.mode === 'paint') {
-      const [tx, ty] = this.view.cellAt(...p);
-      let [cx, cy] = this.lastCell;
-      // Walk in orthogonal steps so a fast diagonal drag still leaves a
-      // connected trace.
-      while (cx !== tx || cy !== ty) {
-        if (Math.abs(tx - cx) >= Math.abs(ty - cy)) cx += Math.sign(tx - cx);
-        else cy += Math.sign(ty - cy);
-        this.app.applyTool(this.app.tool, cx, cy, false);
-      }
-      this.lastCell = [tx, ty];
+      // A fast drag reports several points per frame: visit them all, so
+      // corners aren't cut.
+      const pts = e.getCoalescedEvents?.() || [];
+      for (const c of pts.length ? pts : [e]) this.paintTo(this.pos(c));
     }
     this.last = p;
   }
@@ -182,7 +198,13 @@ export class Input {
       const [x, y] = this.view.cellAt(...this.pos(e));
       this.app.interact(x, y);
     }
-    if (this.mode === 'paint') this.app.endStroke();
+    if (this.mode === 'paint') {
+      if (cancelled) this.app.cancelStroke();
+      else {
+        if (this.moved) this.paintTo(this.pos(e)); // the last bit since the last move
+        this.app.endStroke();
+      }
+    }
     this.mode = null;
     this.canvas.style.cursor = '';
     if (e.pointerType !== 'mouse') this.view.hover = null;

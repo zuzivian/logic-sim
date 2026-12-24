@@ -3,7 +3,7 @@
 // precached files (npm run sw), so any change ships as a new cache and the old
 // one is deleted. Everything is network-first, so a fresh deploy shows up
 // whole when online; the cache serves the app offline.
-const VERSION = 'sparkloom-8a8dd89050';
+const VERSION = 'sparkloom-05471b3c0b';
 const PRECACHE = [
   './',
   'index.html',
@@ -34,6 +34,7 @@ const PRECACHE = [
   'src/core/names.js',
   'src/core/reveal.js',
   'src/core/serialize.js',
+  'src/core/wiring.js',
   'src/gallery.js',
   'src/main.js',
   'src/ui/avatar.js',
