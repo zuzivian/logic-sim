@@ -141,19 +141,22 @@ shipped work. Every company in the game is invented.
   Inverter chip, Two-key interlock and Either-sensor wake-up walk you through
   a NAND-only build step by step. The cells still to place get pulsing
   outlines, a hand points at the next one, and the tool to pick (or Check,
-  once you're done) pulses. The Hold-on latch is guided too once you own the
-  gate library. The guide never blocks you; ignore it and build your own way.
+  once you're done) pulses. The Hold-on latch is guided too; it needs the gate
+  library, which is the first thing you buy. The guide never blocks you; ignore it and build your own way.
   `test/guide.test.js` checks that following each guide solves its level.
 - **One-time tips** (`src/ui/coach.js`): the first time a wire, gate,
   toggle, lamp, clock, the shop, IP stamps or a process node appears, a
   bubble points at it for a few seconds, in six words or fewer. Any tap
-  dismisses it, and it never takes input. Old saves skip these.
+  dismisses it. A tap on a bubble or card itself only closes it and never
+  reaches the board underneath. Old saves skip these.
 - **Cards, not paragraphs**: each contract card has a tiny animated
   toggle-and-lamp demo (`src/ui/demo.js`), the pay as a coin chip and the
   targets as star chips. The brief, truth table, hint and "what you learned"
   sit behind the **?** button. Money is a coin counter in the top bar that
   ticks up as coins fly into it when you ship. Motion is skipped under
   `prefers-reduced-motion`.
+
+![HQ with the next part as one big button, and a lit lamp](docs/hq-next-move.png)
 
 - **Contracts** are the 36 campaign levels, posted as orders from fictional
   customers (Lumen Toys, Quill Calculators, Harbor Signal Co. and others). Each
@@ -178,10 +181,14 @@ shipped work. Every company in the game is invented.
   first failing vector, Pro shows every vector plus your area, latency and power
   numbers, and Lab re-verifies live as you edit. A contract lists the shop items
   it needs.
+- **Always a next move**: when no contract is left to take, HQ's big button buys
+  the cheapest part that opens one (`nextBuy`). If you can't afford it, that
+  customer pays the rest (`priceOf`), so you can't get stuck.
 - **Locks**: while a contract is open, parts you don't own are hidden from the
-  toolbar and you can't build off the die. The sandbox shows every part you own
-  or have unlocked. The order's own toggles, lamps, displays and labels are
-  fixed: Erase and Delete leave them alone.
+  toolbar and you can't build off the die. The sandbox, its parts gallery and
+  its examples show only parts you own or have unlocked. The order's own
+  toggles, lamps, displays and labels are fixed: Erase and Delete leave them
+  alone.
 - **Framing**: in 3D, opening a contract, or pressing **F**, shows the whole
   die at the standard angle. The fit avoids the cards, the hint line and the
   camera buttons, and uses the space beside the contract card on short, wide
@@ -189,7 +196,9 @@ shipped work. Every company in the game is invented.
   a zoom you chose yourself is kept.
 - **Tuning**: `test/career.test.js` plays the game with a simulated player. A
   player who never earns a bonus still finishes every contract, and a typical
-  player unlocks something every 1–3 contracts.
+  player pays full price throughout and unlocks something every 1–3 contracts.
+  Hundreds of random players, who build as badly as they can and buy whatever
+  is on show, always have a next move too, as do saves that are already broke.
 - **Saving**: your company lives in localStorage. **More → Save code** copies a
   code (`SLC1.…`), and pasting a code there moves a company between browsers.
   There are no accounts, no real money and no ads.

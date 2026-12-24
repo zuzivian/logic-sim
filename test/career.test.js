@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { offered, visibleShop } from '../src/core/reveal.js';
 import {
-  CONTRACTS, SHOP, CUSTOMERS, fabCost, nodeLevel, dieRect, makeIP, newCareer, buy, deliver, isOpen, missing, canBuy, ownedParts, exportCode, importCode, sanitize, metricsFor,
+  CONTRACTS, SHOP, CUSTOMERS, fabCost, nodeLevel, dieRect, makeIP, newCareer, buy, deliver, isOpen, nextUnlock, nextBuy, priceOf, canBuy, ownedParts, exportCode, importCode, sanitize, metricsFor,
 } from '../src/core/career.js';
 
 test('every contract has a customer, a payout and shop needs that exist', () => {
@@ -62,12 +63,13 @@ test('save codes round-trip and reject junk', () => {
 });
 
 // A simulated player: always ships the lowest-numbered open contract, buys
-// what the next locked contract needs as soon as it can afford it, and picks
-// up the optional upgrades when it has comfortable spare cash.
+// what opens the next locked contract as soon as it can afford it, and picks
+// up the optional upgrades when it has comfortable spare cash. `helped` counts
+// the times a customer had to chip in.
 function play(bonusesPerContract) {
   const c = newCareer();
   const log = [];
-  let shipped = 0;
+  let shipped = 0, helped = 0;
   for (let guard = 0; guard < 200; guard++) {
     const next = CONTRACTS.find((k) => !c.done[k.id] && isOpen(c, k));
     if (next) {
@@ -78,37 +80,32 @@ function play(bonusesPerContract) {
       c.money += next.base + met * next.bonus - fab;
       shipped++;
     }
-    const locked = CONTRACTS.find((k) => !c.done[k.id] && !isOpen(c, k));
-    let bought = true;
-    while (bought) {
-      bought = false;
-      const want = locked ? missing(c, locked).map((id) => SHOP.find((s) => s.id === id)) : [];
-      const optional = SHOP.filter((s) => !want.includes(s) && !c.owned.includes(s.id) && c.money >= s.cost * 1.5);
-      for (const item of [...want, ...(want.length ? [] : optional)]) {
-        if (buy(c, item.id)) {
-          log.push({ id: item.id, after: shipped, needed: want.includes(item) });
-          bought = true;
-          break;
-        }
-      }
+    let bought = 0;
+    for (;;) {
+      const want = nextUnlock(c)?.items || [];
+      const optional = SHOP.filter((s) => !c.owned.includes(s.id) && c.money >= s.cost * 1.5);
+      const item = [...want, ...(want.length ? [] : optional)].find((s) => canBuy(c, s));
+      if (!item) break;
+      if (priceOf(c, item) < item.cost) helped++;
+      buy(c, item.id);
+      log.push({ id: item.id, after: shipped, needed: want.includes(item) });
+      bought++;
     }
-    if (!next && !locked) break;
-    if (!next && locked && !missing(c, locked).some((id) => canBuy(c, SHOP.find((s) => s.id === id)))) {
-      return { stuck: locked.id, log, shipped, money: c.money };
-    }
+    if (!next && !bought) break;
   }
-  return { log, shipped, money: c.money };
+  return { log, shipped, helped, money: c.money };
 }
 
 test('economy: a player who never earns a bonus still finishes every contract', () => {
   const r = play(0);
-  assert.equal(r.stuck, undefined, `stuck on ${r.stuck} with $${r.money} after ${r.shipped}`);
-  assert.equal(r.shipped, CONTRACTS.length);
+  assert.equal(r.shipped, CONTRACTS.length, `stuck with $${r.money} after ${r.shipped}`);
+  assert.ok(r.helped <= 3, `customers chipped in ${r.helped} times`);
 });
 
 test('economy: a typical player unlocks something every 2–3 contracts', () => {
   const r = play(1);
   assert.equal(r.shipped, CONTRACTS.length);
+  assert.equal(r.helped, 0, 'pays its own way');
   const times = r.log.map((p) => p.after);
   const gaps = times.map((t, i) => t - (times[i - 1] ?? 0));
   if (process.env.SHOWECON) console.log(r.log, gaps);
@@ -137,4 +134,62 @@ test('IP blocks: saved relative to their corner, without the customer IO', () =>
   const ip = makeIP('Inverter', { cells }, (c) => c.type);
   assert.deepEqual(ip.cells, [[0, 0, 'trace'], [1, 0, 'nand']]);
   assert.equal(makeIP('empty', { cells: new Map([['0,0', { type: 'lamp' }]]) }, (c) => c.type), null);
+});
+
+// Players who do anything the screens let them: take any offered contract with
+// the worst design that passes (no bonus, highest fab bill) and buy anything on
+// show. Only what HQ and the shop offer counts as a move.
+function wander(c, rnd, spendthrift) {
+  for (let moves = 0; moves < 200; moves++) {
+    const jobs = offered(c).map((k) => () => deliver(c, k, { parts: 999, ticks: 999, power: 1e9 }));
+    const buys = visibleShop(c).filter((s) => canBuy(c, s)).sort((a, b) => b.cost - a.cost).map((s) => () => buy(c, s.id));
+    const left = CONTRACTS.filter((k) => !c.done[k.id]);
+    if (!left.length) return null;
+    // the one clear next move: a contract, or a purchase you can make right now
+    const next = nextBuy(c);
+    if (!jobs.length && !(next && canBuy(c, next.item) && visibleShop(c).includes(next.item))) return `no next move after ${CONTRACTS.length - left.length} with $${c.money}, owning ${c.owned}`;
+    assert.ok(c.money >= 0);
+    const all = [...jobs, ...buys];
+    (spendthrift && buys.length ? buys[0] : all[rnd(all.length)])();
+  }
+  return 'ran out of moves';
+}
+const dice = (seed) => () => ((seed = (seed * 1103515245 + 12345) % 2147483648), Math.floor(seed / 65536));
+
+test('economy: whatever you buy, and however badly you build, there is always a next move', () => {
+  for (let s = 1; s <= 400; s++) {
+    const roll = dice(s * 7919);
+    assert.equal(wander(newCareer(), (n) => roll() % n, s % 4 === 0), null, `seed ${s}`);
+  }
+});
+
+test('economy: a save that is already broke and stuck can carry on', () => {
+  for (let s = 1; s <= 400; s++) {
+    const roll = dice(s * 104729);
+    const c = newCareer();
+    for (const item of SHOP) if (roll() % 3 === 0 && (!item.requires || c.owned.includes(item.requires))) c.owned.push(item.id);
+    for (const k of CONTRACTS) if (isOpen(c, k)) c.done[k.id] = { paid: k.base, metrics: {} };
+    assert.equal(wander(c, (n) => roll() % n, false), null, `seed ${s}`);
+  }
+});
+
+test('the first purchase is the gate library, then the guided latch', () => {
+  const c = newCareer();
+  for (const k of CONTRACTS.slice(0, 4)) deliver(c, k, { parts: 99, ticks: 99, power: 999 });
+  assert.equal(nextBuy(c).item.id, 'gates');
+  assert.ok(c.money >= 250, `a first-time player can afford it ($${c.money})`);
+  buy(c, 'gates');
+  assert.deepEqual(offered(c).map((k) => k.id), ['latch-build']);
+});
+
+test('a customer chips in only when no contract is left to take, and only for the next part', () => {
+  const c = newCareer();
+  const gates = SHOP.find((s) => s.id === 'gates'), bench = SHOP.find((s) => s.id === 'bench-pro');
+  assert.equal(priceOf(c, gates), 250, 'contracts are open: full price');
+  for (const k of CONTRACTS.slice(0, 4)) c.done[k.id] = { paid: 0, metrics: {} };
+  c.money = 40;
+  assert.equal(priceOf(c, gates), 40);
+  assert.equal(priceOf(c, bench), 400);
+  c.money = 900;
+  assert.equal(priceOf(c, gates), 250, 'you pay when you can');
 });

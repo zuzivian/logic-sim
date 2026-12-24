@@ -1,6 +1,8 @@
 // Tiny animated previews of what a contract wants, instead of a paragraph:
 // toggles on the left step through their combinations and the lamps on the
 // right show the answer. Memory and processor orders get a little picture.
+import { lampHalo } from './view.js';
+
 const DEMOS = {
   wire: { ins: 1, outs: (a) => [a[0]] },
   not: { ins: 1, outs: (a) => [1 - a[0]] },
@@ -85,13 +87,9 @@ export function drawDemo(canvas, contract, step, reduced = false) {
     g.lineTo(w - 26, y);
     g.stroke();
     if (v) {
-      const r = g.createRadialGradient(w - 14, y, 2, w - 14, y, 14);
-      r.addColorStop(0, 'rgba(255,213,107,0.7)');
-      r.addColorStop(1, 'rgba(255,213,107,0)');
-      g.fillStyle = r;
-      g.fillRect(w - 28, y - 14, 28, 28);
+      lampHalo(g, w - 14, y, 14, 1);
     }
-    g.fillStyle = v ? '#ffd56b' : '#2b3044';
+    g.fillStyle = v ? '#fffbe6' : '#2b3044';
     g.strokeStyle = COL.edge;
     g.beginPath();
     g.arc(w - 14, y, 6, 0, Math.PI * 2);

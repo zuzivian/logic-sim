@@ -394,20 +394,54 @@ const GALLERY = `
 ..............L.........................
 `;
 
-export function gallery() {
+const GALLERY_LABELS = [
+  [4, 5, 'AND', 'center', 'and'], [14, 5, 'OR', 'center', 'or'], [24, 5, 'XOR', 'center', 'xor'], [34, 4, 'NOT', 'center', 'not'],
+  [9, 7, 'clock', undefined, 'clock'], [4, 10, '3-tick delay', 'center', 'clock'], [20, 9, 'bridge', undefined, 'bridge'],
+];
+
+// One little demo per part. Given a list of parts, only the demos built from
+// those, plus NAND (which the full board leaves out).
+export function gallery(parts = null) {
   const grid = parseLayout(GALLERY, {
     legend: { D: { type: 'delay', dir: 0, delay: 3 }, C: { type: 'clock', period: 8 } },
   });
   const p = painter(grid);
-  p.label(0, -2, 'Parts gallery · tap toggles with the Hand tool');
-  p.label(4, 5, 'AND', 'center');
-  p.label(14, 5, 'OR', 'center');
-  p.label(24, 5, 'XOR', 'center');
-  p.label(34, 4, 'NOT', 'center');
-  p.label(9, 7, 'clock');
-  p.label(4, 10, '3-tick delay', 'center');
-  p.label(20, 9, 'bridge');
+  if (!parts) {
+    p.label(0, -2, 'Parts gallery · tap toggles with the Hand tool');
+    for (const [x, y, text, align] of GALLERY_LABELS) p.label(x, y, text, align);
+    return { grid, meta: { title: 'Parts gallery' } };
+  }
+  const have = new Set(['switch', 'lamp', 'trace', ...parts]);
+  const demos = islands(grid);
+  if (have.has('nand')) {
+    const and = demos.find((d) => d.some(([, , c]) => c.type === 'and'));
+    for (const [x, y, c] of and) grid.set(x - 11, y, c.type === 'and' ? { type: 'nand', dir: c.dir } : { ...c });
+    p.label(-7, 5, 'NAND', 'center');
+  }
+  for (const demo of demos) if (!demo.every(([, , c]) => have.has(c.type))) for (const [x, y] of demo) grid.remove(x, y);
+  for (const [x, y, text, align, part] of GALLERY_LABELS) if (have.has(part)) p.label(x, y, text, align);
   return { grid, meta: { title: 'Parts gallery' } };
+}
+
+// Groups of cells that touch, as [x, y, cell] lists.
+function islands(grid) {
+  const seen = new Set(), out = [];
+  for (const start of grid.cells.keys()) {
+    if (seen.has(start)) continue;
+    seen.add(start);
+    const group = [], todo = [start.split(',').map(Number)];
+    while (todo.length) {
+      const [x, y] = todo.pop();
+      group.push([x, y, grid.get(x, y)]);
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (seen.has(`${nx},${ny}`) || !grid.get(nx, ny)) continue;
+        seen.add(`${nx},${ny}`);
+        todo.push([nx, ny]);
+      }
+    }
+    out.push(group);
+  }
+  return out;
 }
 
 export const EXAMPLES = [

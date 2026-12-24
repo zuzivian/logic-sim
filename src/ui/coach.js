@@ -1,6 +1,6 @@
 // One-time "here's how this works" bubbles, one per mechanic, shown the first
-// time its control is on screen. Each points at the control for a few
-// seconds, never blocks input (pointer-events: none) and goes on any tap.
+// time its control is on screen. Each points at the control for a few seconds
+// and goes on any tap. A tap on the bubble itself only closes it.
 
 export const COACH = [
   { key: 'wire', sel: 'button[data-tool="trace"]', text: 'Click cells to lay wire', when: (app) => app.meta?.challenge === 'wire' },
@@ -25,9 +25,13 @@ const onScreen = (el) => {
 
 export function createCoach({ app, seen, markSeen, ms = 4500 }) {
   let bubble = null, timer = 0, retry = 0;
-  const close = () => {
+  const close = (e) => {
     if (!bubble) return;
-    bubble.remove();
+    const b = bubble;
+    if (b.contains(e?.target)) {
+      b.classList.add('going'); // keep the rest of this tap off what's below
+      setTimeout(() => b.remove(), 300);
+    } else b.remove();
     bubble = null;
     clearTimeout(timer);
     setTimeout(check, 400); // the next mechanic in line, if any
@@ -54,15 +58,20 @@ export function createCoach({ app, seen, markSeen, ms = 4500 }) {
     bubble.style.top = `${Math.round(Math.max(8, y))}px`;
     bubble.dataset.side = side;
     bubble.style.setProperty('--ax', `${Math.round(r.left + r.width / 2 - x)}px`);
-    timer = setTimeout(close, ms);
+    timer = setTimeout(() => close(), ms);
   }
 
+  // A beat later, so a banner opening right now goes first.
   function check() {
+    clearTimeout(retry);
+    retry = setTimeout(look, 60);
+  }
+  function look() {
     if (bubble) return;
     // wait for dialogs and the level banner to clear first
     if (document.querySelector('dialog[open]') || document.getElementById('level-banner')?.offsetParent) {
       clearTimeout(retry);
-      retry = setTimeout(check, 700);
+      retry = setTimeout(look, 700);
       return;
     }
     for (const entry of COACH) {
