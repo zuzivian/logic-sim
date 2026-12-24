@@ -182,6 +182,22 @@ test('the first purchase is the gate library, then the guided latch', () => {
   assert.deepEqual(offered(c).map((k) => k.id), ['latch-build']);
 });
 
+test('the first eight contracts ramp up: each new part gets a small job first', () => {
+  const c = newCareer(), path = [];
+  while (Object.keys(c.done).length < 8) {
+    const buyNext = nextBuy(c);
+    if (buyNext) {
+      path.push(`+${buyNext.item.id}`);
+      buy(c, buyNext.item.id);
+      continue;
+    }
+    const k = offered(c)[0];
+    path.push(k.id);
+    deliver(c, k, { parts: 99, ticks: 99, power: 999 });
+  }
+  assert.deepEqual(path, ['wire', 'not', 'and', 'or', '+gates', 'latch-build', '+xor', 'not-without-not', '+bridge', 'half-adder', '+die-m', 'xor-build']);
+});
+
 test('a customer chips in only when no contract is left to take, and only for the next part', () => {
   const c = newCareer();
   const gates = SHOP.find((s) => s.id === 'gates'), bench = SHOP.find((s) => s.id === 'bench-pro');

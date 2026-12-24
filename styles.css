@@ -719,3 +719,18 @@ body:not([data-view="3d"]) .hint.only3d, body[data-view="3d"] .hint.only2d { dis
 body.at-home > .bar, body.at-home > .workspace { visibility: hidden; }
 #shop-sec.empty { display: none; }
 .c-pay s { opacity: 0.6; }
+
+/* Shipped: Next is the one big button until the board changes again. */
+#ch-next { background: var(--amber); color: #1a1406; border-color: var(--amber); font-weight: 600; }
+.challenge.solved #ch-check { background: none; color: var(--text); border-color: var(--line); font-weight: 500; }
+.level-banner { width: max-content; }
+.cam.is-new { position: absolute; } /* the glow must not move it */
+.fd-fields input { flex: none; }
+/* A folded card keeps its little picture of the job where there's room. */
+@media (min-height: 700px) { .challenge.collapsed > .ch-demo:not([hidden]) { display: block; } }
+.shop .price { white-space: nowrap; }
+/* On a phone the good news goes below the board, clear of the Next button. */
+@media (max-width: 760px) {
+  .level-banner { top: 30%; }
+  .level-banner.solved { top: auto; bottom: 10px; }
+}

@@ -339,7 +339,7 @@ export class View {
     }
     this.drawStubs(cs, visible);
     for (const [k, c] of engine.grid.cells) {
-      if (TYPES[c.type].wire) continue;
+      if (TYPES[c.type].wire || (this.die && c.type === 'label' && isCaption(c))) continue;
       const [x, y] = parseKey(k);
       if (!visible(x, y)) continue;
       this.stampComponent(c, engine.comps.get(k), x, y, x * cs + this.ox, y * cs + this.oy, cs, now, windowMs);
@@ -799,6 +799,10 @@ export class View {
     }
   }
 }
+
+// A starter board's sentence-long note. On a contract the card and its "?"
+// already say it, so the board keeps only its short names (A, Q, Carry).
+export const isCaption = (c) => (c.text || '').split(' ').length > 3;
 
 // The light round a lit lamp: a wide halo and eight short rays, so a lit lamp
 // stands out from the lit trace feeding it even when the board is small.

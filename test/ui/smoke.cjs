@@ -130,7 +130,7 @@ async function touch(page, cdp, frames) {
     await page.waitForTimeout(250);
     check((await count()) === 1, 'touch: a tap places one trace');
     const b = await cellPos(page, 0, 2), c = await cellPos(page, 4, 2);
-    const steps = Array.from({ length: 8 }, (_, i) => [[b[0] + ((c[0] - b[0]) * i) / 7, b[1]]]);
+    const steps = Array.from({ length: 8 }, (_, i) => [[b[0] + ((c[0] - b[0]) * i) / 7, b[1] + ((c[1] - b[1]) * i) / 7]]);
     await touch(page, cdp, [steps[0], ...steps, steps[7]]);
     await page.waitForTimeout(200);
     check((await count()) === 6, `touch: a drag paints a line (${await count()} cells)`);
@@ -142,7 +142,7 @@ async function touch(page, cdp, frames) {
     const z1 = await page.evaluate(() => window.sparkloom.view.zoom);
     check(z1 > z0 * 1.2, `touch: two-finger pinch zooms (${z0.toFixed(2)} → ${z1.toFixed(2)})`);
     check((await count()) === 6, 'touch: a pinch places nothing');
-    await page.evaluate(() => { const v = window.sparkloom.view; v.zoom = 1; v.ox = 40; v.oy = 40; });
+    await page.evaluate(() => window.sparkloom.app.fit());
     await page.tap('[data-tool="switch"]');
     const s = await cellPos(page, 0, 4);
     await touch(page, cdp, [[s], [s]]);
@@ -244,7 +244,7 @@ async function touch(page, cdp, frames) {
     await page.waitForTimeout(200);
     const after = await page.evaluate(() => JSON.parse(localStorage.getItem('sparkloom.career.v1')));
     check(after.money === 160 && after.done.wire, `contract: shipping pays base + bonuses ($${after.money})`);
-    check(await page.isVisible('#milestone'), 'contract: first customer gets a founder celebration');
+    check((await page.textContent('#level-banner .lb-kicker')) === 'First customer!', 'contract: the first customer gets a celebration');
     check((await page.$$('.coin-fly')).length > 0, 'contract: coins fly to the counter');
     await page.waitForTimeout(1200);
     const bal = await page.evaluate(() => ({ hud: document.querySelector('#hud-money b').textContent, hq: document.querySelector('#money b').textContent, state: JSON.parse(localStorage.getItem('sparkloom.career.v1')).money }));
@@ -312,7 +312,7 @@ async function touch(page, cdp, frames) {
     check(ws.meta === 'wire' && ws.tools === 'trace' && ws.bar.length === 0 && ws.w > 100, `first run (${name}): contract 1 has one tool and a bare bar (${JSON.stringify(ws)})`);
     await page.waitForSelector('.coach', { timeout: 6000 }).catch(() => {}); // after the level banner
     const guide = await page.evaluate(() => ({ todo: window.sparkloom.view.moments.guide?.todo.length, coach: document.querySelector('.coach')?.textContent }));
-    check(guide.todo === 11 && guide.coach === 'Click cells to lay wire', `first run (${name}): contract 1 is guided, with a one-time tip (${JSON.stringify(guide)})`);
+    check(guide.todo === 11 && guide.coach === 'Drag from A to Q', `first run (${name}): contract 1 is guided, with a one-time tip (${JSON.stringify(guide)})`);
     await page.screenshot({ path: path.join(SHOTS, `first-contract-${name}.png`) });
     await page.evaluate(() => window.sparkloom.view.skipFly?.());
     for (let x = 1; x <= 11; x++) {
@@ -511,7 +511,7 @@ async function touch(page, cdp, frames) {
     await page.evaluate(() => window.sparkloom.play('wire')); // another contract
     await page.waitForTimeout(200);
     const yaw = await page.evaluate(() => (window.sparkloom.view.skipFly?.(), window.sparkloom.view.yaw));
-    check(Math.abs(yaw - Math.PI / 4) < 1e-6, `framing (${name}): the next contract starts from the standard angle (${yaw.toFixed(2)})`);
+    check(Math.abs(yaw - (await page.evaluate(() => window.sparkloom.view.home.yaw))) < 1e-6, `framing (${name}): the next contract starts from the standard angle (${yaw.toFixed(2)})`);
     check(errors.length === 0, `framing (${name}): no console errors ${errors.join(' ')}`);
     await ctx.close();
   }
