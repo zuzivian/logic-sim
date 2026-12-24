@@ -6,6 +6,7 @@ import { View } from './ui/view.js';
 import { View3D, webgl2Available } from './ui/view3d.js';
 import { Moments, goalCells, chime, sound } from './ui/fx.js';
 import { Input } from './ui/input.js';
+import { WireStroke } from './core/wiring.js';
 import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
 import { LEVELS, levelById } from './core/campaign.js';
@@ -59,6 +60,7 @@ const app = {
   meta: {}, // board metadata (title, readouts, challenge) carried through save/share
   editedSinceLoad: false,
   inStroke: false,
+  wire: null, // the wire being dragged, if any
   history: new History(),
   events: new EventTarget(),
 
@@ -151,6 +153,7 @@ const app = {
     this.inStroke = true;
   },
   endStroke() {
+    this.layWire();
     this.inStroke = false;
     this.commitHistory();
   },
@@ -158,7 +161,30 @@ const app = {
   // Throw away an unfinished stroke (it turned out to be a pinch).
   cancelStroke() {
     this.inStroke = false;
+    if (this.wire) {
+      this.wire = null; // nothing was laid yet
+      return;
+    }
     if (this.history.current) this.restore(this.history.current);
+  },
+
+  // A wire being dragged: previewed by the view, laid on release.
+  startWire(x, y) {
+    const d = activeContract() ? this.die : null;
+    const inside = (cx, cy) => !d || (cx >= d.x0 && cx <= d.x1 && cy >= d.y0 && cy <= d.y1);
+    if (!inside(x, y)) toast('That is off the die. A bigger die is in the tech shop.');
+    this.wire = new WireStroke(engine, this.tool, inside);
+    this.wire.start(x, y);
+  },
+  layWire() {
+    const w = this.wire;
+    this.wire = null;
+    const cells = w ? w.added() : [];
+    if (!cells.length) return;
+    for (const [x, y] of cells) grid.set(x, y, { type: w.type });
+    engine.settle(performance.now());
+    this.emit('place', w.type);
+    this.markDirty();
   },
 
   commitHistory() {
@@ -1564,6 +1590,7 @@ window.addEventListener('keydown', (e) => {
   } else if (k === ']' || k === '=' || k === '+') {
     app.adjust(1);
   } else if (k === 'escape') {
+    if (app.wire) app.cancelStroke();
     app.select(null);
   } else if (k === 'delete' || k === 'backspace') {
     if (app.selected && activeContract() && app.fixed?.has(app.selected.join(','))) {
@@ -1620,6 +1647,7 @@ function frame() {
   // beat when paused so edits still animate.
   const windowMs = app.playing ? Math.min(600, interval * 0.8) : 420;
   updateGuide();
+  view.stroke = app.wire;
   view.render(now, windowMs);
   tickReadout.textContent = String(engine.tickCount);
   readout.update();

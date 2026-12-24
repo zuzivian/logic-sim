@@ -11,7 +11,7 @@
 import { DIRS, TYPES, nodeCell } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
 import { CELL, GATE_STYLE, PALETTE, drawPanel } from './view.js';
-import { MOTES, drawGoalTag, drawGuide } from './fx.js';
+import { MOTES, drawGoalTag, drawGuide, drawStroke } from './fx.js';
 
 const ISO_PITCH = Math.atan(1 / Math.SQRT2); // 35.26°, true isometric
 const QUALITY_LEVELS = [1, 0.75, 0.5, 0.375];
@@ -846,6 +846,7 @@ export class View3D {
         this.project(x + e, 0.03, z + e), this.project(x + 1 - e, 0.03, z + e), this.project(x + 1 - e, 0.03, z + 1 - e), this.project(x + e, 0.03, z + 1 - e),
       ], (x, z) => this.project(x + 0.5, 0.3, z + 0.5), Math.min(1.3, Math.max(0.8, cs / 40)), this.reducedMotion);
     }
+    drawStroke(ctx, this.stroke, performance.now(), (x, z) => this.project(x, 0.12, z), cs, this.reducedMotion);
     if (this.selected) quad(...this.selected, PALETTE.select, 2);
     if (this.hover) quad(...this.hover, this.tool === 'erase' ? PALETTE.erase : PALETTE.hover, 1.5);
   }

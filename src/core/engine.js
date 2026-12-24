@@ -328,14 +328,14 @@ export function clampInt(v, lo, hi) {
 // Signal kinds. Plain traces carry one bit; buses carry up to 8 bits as a
 // number. A port or wire only ever joins others of its own kind.
 const BUS_ROLES = new Set(['bin', 'bout']);
-const roleKind = (role) => (BUS_ROLES.has(role) ? 'bus' : 'bit');
+export const roleKind = (role) => (BUS_ROLES.has(role) ? 'bus' : 'bit');
 // The kind of signal a wire cell carries on side d (crossings can differ by axis).
-const wireKind = (cell, d = 0) => {
+export const wireKind = (cell, d = 0) => {
   const T = TYPES[cell.type];
   return T.kinds ? T.kinds(cell)[d & 1] : T.bus ? 'bus' : 'bit';
 };
-const isInput = (role) => role === 'in' || role === 'bin';
-const isOutput = (role) => role === 'out' || role === 'bout';
+export const isInput = (role) => role === 'in' || role === 'bin';
+export const isOutput = (role) => role === 'out' || role === 'bout';
 export const BUS_BITS = 8;
 export const BUS_MASK = (1 << BUS_BITS) - 1;
 export const RAM_WORDS = 16;
@@ -346,7 +346,7 @@ const STATE_FIELDS = ['out', 'q', 'prevClk', 'phase', 'buf', 'mem', 'fb'];
 
 // Node id for the side `d` of a wire cell. A bridge carries two independent
 // nets: east-west and north-south.
-function wireNode(k, cell, d) {
+export function wireNode(k, cell, d) {
   return TYPES[cell.type].crossing ? `${k}#${d & 1 ? 'v' : 'h'}` : k;
 }
 export const nodeCell = (id) => {

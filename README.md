@@ -81,6 +81,25 @@ the same rule:
 **4-bit counter** example (a ripple counter that wraps from 15 to 0, one step
 per clock period).
 
+## Drawing wires
+
+![Left: a wire dragged through a gate, with mint rings where it connects. Right: a rose ! where it would join a neighbour](docs/wiring-preview.png)
+
+A trace or bus is a plan until you let go (`src/core/wiring.js`): the board
+shows where it will run, and nothing changes underneath.
+
+- It never replaces a part. It stops at one, carries on from the far side if you
+  drag straight through a gate from input to output, and goes round the rest.
+- Fast drags fill every cell and keep their corners. Drag back to shorten the
+  wire; Escape drops it. One undo takes the whole wire away.
+- Mint rings show what it connects at its ends. A rose **!** marks a wire it
+  would also join on the way past, since traces that touch are one wire.
+- Other parts go down one per press, even if your finger slides.
+
+`test/wiring.test.js` covers the rules, and checks that the cues match the nets
+the engine really joins. `test/ui/wiring.cjs` does it with a real mouse and
+real touches, in both views.
+
 ## Examples, saving and sharing
 
 - **Board → Examples** loads the Parts gallery, a Half adder, a Full adder or the
@@ -162,7 +181,7 @@ shipped work. Every company in the game is invented.
 - **Locks**: while a contract is open, parts you don't own are hidden from the
   toolbar and you can't build off the die. The sandbox shows every part you own
   or have unlocked. The order's own toggles, lamps, displays and labels are
-  fixed: a drag that starts on one, Erase and Delete all leave them alone.
+  fixed: Erase and Delete leave them alone.
 - **Framing**: in 3D, opening a contract, or pressing **F**, shows the whole
   die at the standard angle. The fit avoids the cards, the hint line and the
   camera buttons, and uses the space beside the contract card on short, wide
