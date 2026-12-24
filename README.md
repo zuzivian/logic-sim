@@ -45,20 +45,20 @@ of the app files, so any change gets a fresh cache and the old one is deleted.
 
 | Piece | What it does |
 | --- | --- |
-| **Trace** | A wire. It joins with orthogonal neighbours (never diagonals). |
+| **Trace** | A wire. It joins only what you draw it to (see *Drawing wires*), never diagonally. |
 | **Spring** | A source that is always on. |
 | **Toggle** | A switch the player flips. Tap it with the Hand tool. |
-| **Lamp** | Lights when any trace touching it is live. |
+| **Lamp** | Lights when any trace joined to it is live. |
 | **Bridge** | A crossing. East–west and north–south are two separate traces. |
 | **NOT / AND / OR / XOR** | Gates. Each faces a direction and outputs from the front. |
 | **Delay** | Repeats its back input after *N* ticks (1–16). |
 | **Clock** | Drives all four sides. High for the first half of each period (2–64 ticks). |
 | **SR latch** | S on its left sets it, R on its right resets it (R wins if both). Q comes out the front and Q̄ out the back. |
 | **D flip-flop** | On a rising clock edge (left side), Q takes D (back). Q comes out the front and Q̄ out the right. |
-| **Bus** | A wire that carries a number (up to 8 bits). It only joins other buses and bus ports, never plain traces. |
+| **Bus** | A wire that carries a number (up to 8 bits). Drawn like a trace. It only joins other buses and bus ports, never plain traces. |
 | **Join** | Puts the bit at its front onto one chosen bit of the bus at its back. Takes one tick. |
 | **Split** | Takes one chosen bit off the bus at its back and drives it out the front. Takes one tick. |
-| **Display** | A 7-segment digit that shows the low 4 bits of any bus it touches, in hex (0–F). It updates straight away, like a lamp. |
+| **Display** | A 7-segment digit that shows the low 4 bits of any bus joined to it, in hex (0–F). It updates straight away, like a lamp. |
 | **Label** | Text on the board. It connects to nothing. |
 
 ### Clock-edge rules
@@ -83,7 +83,7 @@ per clock period).
 
 ## Drawing wires
 
-![Left: a wire dragged through a gate, with mint rings where it connects. Right: a rose ! where it would join a neighbour](docs/wiring-preview.png)
+![Three wires side by side: the lit one stays separate from the dark one, which branches at a joint, while a third is being drawn with mint rings where it will connect](docs/wiring-preview.png)
 
 A trace or bus is a plan until you let go (`src/core/wiring.js`): the board
 shows where it will run, and nothing changes underneath.
@@ -92,13 +92,29 @@ shows where it will run, and nothing changes underneath.
   drag straight through a gate from input to output, and goes round the rest.
 - Fast drags fill every cell and keep their corners. Drag back to shorten the
   wire; Escape drops it. One undo takes the whole wire away.
-- Mint rings show what it connects at its ends. A rose **!** marks a wire it
-  would also join on the way past, since traces that touch are one wire.
+- **A wire connects along its path and at its two ends, and nowhere else.**
+  Passing beside another wire, a lamp or a gate joins nothing. To join on
+  purpose, start or end on the other wire or part, or drag across it. Mint
+  rings show every connection before you let go.
+- An end left on an empty cell joins what it points at, or else what it
+  touches, but not a wire that only runs alongside. A tapped cell does the same.
+- What you see is what is joined: wires side by side have a gap between them,
+  and a branch has a solder dot.
+- A part, bridge or IP block joins wires that end where it lands, not ones that
+  pass. Turning or swapping a part keeps its wires.
 - Other parts go down one per press, even if your finger slides.
 
 `test/wiring.test.js` covers the rules, and checks that the cues match the nets
 the engine really joins. `test/ui/wiring.cjs` does it with a real mouse and
 real touches, in both views.
+
+**How it's stored.** Each drawn wire cell has a `mask`: one bit for each side it
+connects on. Two neighbours join only if both allow it. A cell with no mask
+allows every side, which is the old rule (wires that touch are one wire), so
+boards, links, IP blocks and level files from before masks work exactly as they
+did. Where old meets new, the new wire decides. In share links a masked trace is
+`t` plus a hex digit (`t5`); old links just say `t`. `test/masks.test.js` checks
+all this on hundreds of random boards and strokes against separate models.
 
 ## Examples, saving and sharing
 

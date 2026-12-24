@@ -6,7 +6,7 @@ import { View, isCaption } from './ui/view.js';
 import { View3D, webgl2Available } from './ui/view3d.js';
 import { Moments, goalCells, chime, sound } from './ui/fx.js';
 import { Input } from './ui/input.js';
-import { WireStroke } from './core/wiring.js';
+import { WireStroke, settlePlaced, eraseCell } from './core/wiring.js';
 import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
 import { LEVELS, levelById } from './core/campaign.js';
@@ -106,6 +106,7 @@ const app = {
       }
       if (cell) return;
       grid.set(x, y, { type: 'chip', dir: this.defaults.dir, ip: app.chipIP });
+      settlePlaced(engine, [[x, y]]);
       this.emit('place', 'chip');
     } else if (tool === 'ip') {
       if (!first || !app.ipCells) return;
@@ -118,9 +119,10 @@ const app = {
         if (k && app.die && (tx < app.die.x0 || tx > app.die.x1 || ty < app.die.y0 || ty > app.die.y1)) return toast('That IP block would hang off the die.');
       }
       for (const [dx, dy, c] of app.ipCells) grid.set(x + dx, y + dy, { ...c });
+      settlePlaced(engine, app.ipCells.map(([dx, dy]) => [x + dx, y + dy]));
       this.emit('place', 'ip');
     } else if (tool === 'erase') {
-      grid.remove(x, y);
+      eraseCell(grid, x, y);
       if (this.selected && this.selected[0] === x && this.selected[1] === y) this.select(null);
     } else if (PLACEABLE.has(tool)) {
       const k = activeContract();
@@ -142,6 +144,7 @@ const app = {
       }
       if (cell && !first) return; // drags only fill empty cells
       grid.set(x, y, this.makeCell(tool));
+      settlePlaced(engine, [[x, y]]); // wires that end here join it
       this.emit('place', tool);
     }
     engine.settle(now);
@@ -179,9 +182,7 @@ const app = {
   layWire() {
     const w = this.wire;
     this.wire = null;
-    const cells = w ? w.added() : [];
-    if (!cells.length) return;
-    for (const [x, y] of cells) grid.set(x, y, { type: w.type });
+    if (!w || !w.lay()) return;
     engine.settle(performance.now());
     this.emit('place', w.type);
     this.markDirty();
@@ -372,6 +373,7 @@ const app = {
     const c = grid.get(x, y);
     if (!c || !TYPES[c.type].directional) return false;
     grid.set(x, y, { ...c, dir: ((c.dir || 0) + 1) & 3 });
+    settlePlaced(engine, [[x, y]]);
     engine.settle(performance.now());
     this.markDirty();
     return true;
@@ -1659,7 +1661,7 @@ window.addEventListener('keydown', (e) => {
     if (app.selected && activeContract() && app.fixed?.has(app.selected.join(','))) {
       toast('That part came with the order. Build around it.');
     } else if (app.selected) {
-      grid.remove(...app.selected);
+      eraseCell(grid, ...app.selected);
       app.select(null);
       engine.settle(performance.now());
       app.markDirty();

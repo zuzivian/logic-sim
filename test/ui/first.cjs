@@ -17,6 +17,28 @@ const BUILDS = {
   'xor-build': [['rotate', 'nand', 3], ['nand', [6, 2]], ['or', [6, 6]], ['and', [9, 4]], ['wire', [0, 0], [6, 0], [6, 2]], ['wire', [2, 0], [2, 6], [3, 6]], ['wire', [5, 6], [6, 6]], ['wire', [0, 8], [6, 8], [6, 6]], ['wire', [4, 8], [4, 7]], ['wire', [4, 5], [4, 2], [6, 2]], ['bridge', [4, 6]], ['wire', [6, 2], [9, 2], [9, 4]], ['wire', [6, 6], [9, 6], [9, 4]], ['wire', [9, 4], [11, 4], [11, 10], [7, 10]]],
 };
 
+// The same two orders again with their wires laid right beside each other.
+const TIGHT = {
+  'half-adder': [['turn', 'and', 1], ['and', [1, 4]], ['xor', [3, 4]], ['wire', [-1, 0], [4, 0], [4, 4], [3, 4]], ['wire', [1, 0], [1, 4]], ['wire', [-1, 2], [3, 2], [3, 4]], ['wire', [0, 2], [0, 4], [1, 4]], ['bridge', [1, 2]], ['wire', [1, 4], [1, 6]], ['wire', [3, 4], [3, 6]]],
+  'xor-build': [['turn', 'nand', 0], ['nand', [5, 3]], ['or', [5, 5]], ['and', [7, 4]], ['wire', [0, 0], [5, 0], [5, 3]], ['wire', [3, 0], [3, 5], [5, 5]], ['wire', [0, 8], [5, 8], [5, 5]], ['wire', [2, 8], [2, 3], [5, 3]], ['bridge', [3, 3]], ['wire', [5, 3], [7, 3], [7, 4]], ['wire', [5, 5], [7, 5], [7, 4]], ['wire', [7, 4], [8, 4], [8, 10], [7, 10]]],
+};
+
+async function build(page, steps, touch) {
+  for (const [tool, ...cells] of steps) {
+    if (tool === 'rotate' || tool === 'turn') {
+      await page.click(`button[data-tool="${cells[0]}"]`);
+      const facing = () => page.evaluate(() => window.sparkloom.app.defaults.dir);
+      if (tool === 'turn') while ((await facing()) !== cells[1]) await page.click('#rotate');
+      else for (let i = 0; i < (cells[1] || 1); i++) await page.click('#rotate');
+      continue;
+    }
+    await page.click(`button[data-tool="${tool === 'wire' ? 'trace' : tool}"]`);
+    if (tool === 'wire') await drag(page, cells, { touch });
+    else for (const c of cells) await drag(page, [c], { touch });
+    await page.waitForTimeout(40);
+  }
+}
+
 async function player(open, name, opts) {
   const touch = !!opts.hasTouch;
   const { ctx, page } = await open(opts, null);
@@ -62,17 +84,7 @@ async function player(open, name, opts) {
       bad.push(`${id} comes before its ${missing} gate`);
       break;
     }
-    for (const [tool, ...cells] of BUILDS[id]) {
-      if (tool === 'rotate') {
-        await page.click(`button[data-tool="${cells[0]}"]`);
-        for (let i = 0; i < (cells[1] || 1); i++) await page.click('#rotate');
-        continue;
-      }
-      await page.click(`button[data-tool="${tool === 'wire' ? 'trace' : tool}"]`);
-      if (tool === 'wire') await drag(page, cells, { touch });
-      else for (const c of cells) await drag(page, [c], { touch });
-      await page.waitForTimeout(40);
-    }
+    await build(page, BUILDS[id], touch);
     if (n === 7) await page.screenshot({ path: path.join(SHOTS, `first-eight-${name}.png`) });
     await page.click('#ch-check');
     await page.waitForTimeout(250);
@@ -103,6 +115,20 @@ async function player(open, name, opts) {
     await page.waitForTimeout(150);
   }
   say(order.length === 8 && !bad.length, `ships the first eight contracts, nothing in the way (${order.join(' ')}) ${bad.join('; ')}`);
+  for (const [id, steps] of Object.entries(TIGHT)) {
+    await page.evaluate((id) => window.sparkloom.play(id), id);
+    await page.waitForTimeout(150);
+    const card = await page.evaluate(() => { const r = document.getElementById('level-banner').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+    if (touch) await page.touchscreen.tap(...card);
+    else await page.mouse.click(...card);
+    await page.waitForTimeout(350);
+    await build(page, steps, touch);
+    await page.screenshot({ path: path.join(SHOTS, `tight-${id}-${name}.png`) });
+    await page.click('#ch-check');
+    await page.waitForTimeout(100);
+    const r = await page.evaluate(() => ({ ok: document.getElementById('challenge').classList.contains('solved'), why: document.querySelector('.ch-details').innerText }));
+    say(r.ok, `${id} ships with its wires right beside each other ${r.why}`);
+  }
   say(small >= 22, `board cells stay big enough to hit (smallest ${small.toFixed(1)}px)`);
   say(page.errors.length === 0, `no console errors ${page.errors.join(' ')}`);
   await ctx.close();

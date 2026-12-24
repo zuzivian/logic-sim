@@ -10,7 +10,7 @@
 // The simulation engine is untouched; this only reads it, like the 2D view.
 import { DIRS, TYPES, nodeCell } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
-import { CELL, GATE_STYLE, PALETTE, drawPanel, lampHalo, isCaption } from './view.js';
+import { BRANCHES, CELL, GATE_STYLE, PALETTE, drawPanel, lampHalo, isCaption } from './view.js';
 import { MOTES, drawGoalTag, drawGuide, drawStroke } from './fx.js';
 
 const ISO_PITCH = Math.atan(1 / Math.SQRT2); // 35.26°, true isometric
@@ -574,8 +574,18 @@ export class View3D {
       if (bridgeV) {
         for (const s of [-1, 1]) this.box(cx, 0.2, cz + s * 0.4, 0.2, 0.34, 0.2, C.body);
       }
+      if (id === k && w.conn && BRANCHES.has(w.conn)) {
+        // a solder dot where wires branch
+        const hot = w.lit && (settled || t > 0.5);
+        this.box(cx, yy + 0.03, cz, wid + 0.14, hgt + 0.04, wid + 0.14, hot ? on : off, hot ? 0.85 : 0);
+      }
       for (let d = 0; d < 4; d++) {
         if (!(conn & (1 << d))) continue;
+        if (!(w.conn & (1 << d))) {
+          // a crossing's free end stops short, so it doesn't look joined
+          this.arm(cx, cz, d, 0, 0.55, yy, hgt, wid, w.lit ? on : off, w.lit ? 0.85 : 0);
+          continue;
+        }
         // incoming arm fills from the edge in; outgoing arms fill from the centre out
         const f = settled ? 1 : d === w.enter ? clamp01(t * 2) : clamp01(t * 2 - 1);
         const litF = w.lit ? f : 1 - f; // fraction lit
@@ -858,7 +868,7 @@ export class View3D {
         this.project(x + e, 0.03, z + e), this.project(x + 1 - e, 0.03, z + e), this.project(x + 1 - e, 0.03, z + 1 - e), this.project(x + e, 0.03, z + 1 - e),
       ], (x, z) => this.project(x + 0.5, 0.3, z + 0.5), Math.min(1.3, Math.max(0.8, cs / 40)), this.reducedMotion);
     }
-    drawStroke(ctx, this.stroke, performance.now(), (x, z) => this.project(x, 0.12, z), cs, this.reducedMotion);
+    drawStroke(ctx, this.stroke, (x, z) => this.project(x, 0.12, z), cs);
     if (this.selected) quad(...this.selected, PALETTE.select, 2);
     if (this.hover) quad(...this.hover, this.tool === 'erase' ? PALETTE.erase : PALETTE.hover, 1.5);
   }

@@ -34,10 +34,10 @@ const cdisp = counterDisplay();
 export const LEVELS = [
   {
     id: 'wire',
-    learned: 'A trace is just a wire: everything it touches shares one signal, instantly.',
+    learned: 'A trace is just a wire: everything it joins shares one signal, instantly.',
     name: 'Light it up',
     brief: 'Make the lamp Q follow the toggle A.',
-    hint: 'Pick Trace (T) and drag along the empty cells between A and Q. Traces join their neighbours, but never diagonally.',
+    hint: 'Pick Trace (T) and drag along the empty cells between A and Q. A wire connects at its two ends.',
     build: () => ioBoard({ A: A0 }, { Q: Q12 }, 'Level 1 · connect A to Q'),
     check: scripted({ io: { A: [A0, 'switch'], Q: [Q12, 'lamp'] }, steps: truthTable(['A'], ({ A }) => ({ Q: A })) }),
   },
@@ -64,10 +64,10 @@ export const LEVELS = [
   },
   {
     id: 'or',
-    learned: 'OR is on when any input is, and touching traces already behave like an OR.',
+    learned: 'OR is on when any input is, and joined wires already behave like an OR.',
     name: 'Either',
     brief: 'Light Q when A or B (or both) is on.',
-    hint: 'OR (O) works like AND, but needs only one input on. Watch out: two traces that touch become one wire.',
+    hint: 'OR (O) works like AND, but needs only one input on. Wires side by side stay apart; drag onto one to join it.',
     build: () => ioBoard({ A: A0, B: B4 }, { Q: Q12 }, 'Level 4 · Q = A or B'),
     check: scripted({
       io: { A: [A0, 'switch'], B: [B4, 'switch'], Q: [Q12, 'lamp'] },
