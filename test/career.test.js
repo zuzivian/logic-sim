@@ -142,7 +142,9 @@ test('IP blocks: saved relative to their corner, without the customer IO', () =>
 function wander(c, rnd, spendthrift) {
   for (let moves = 0; moves < 200; moves++) {
     const jobs = offered(c).map((k) => () => deliver(c, k, { parts: 999, ticks: 999, power: 1e9 }));
-    const buys = visibleShop(c).filter((s) => canBuy(c, s)).sort((a, b) => b.cost - a.cost).map((s) => () => buy(c, s.id));
+    // least useful first: whatever doesn't open a contract, dearest first
+    const needed = nextUnlock(c)?.items || [];
+    const buys = visibleShop(c).filter((s) => canBuy(c, s)).sort((a, b) => needed.includes(a) - needed.includes(b) || b.cost - a.cost).map((s) => () => buy(c, s.id));
     const left = CONTRACTS.filter((k) => !c.done[k.id]);
     if (!left.length) return null;
     // the one clear next move: a contract, or a purchase you can make right now
