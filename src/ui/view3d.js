@@ -8,9 +8,9 @@
 // to isometric angles, and picks cells by casting a ray onto the ground plane.
 // Labels, hover and selection outlines go on the 2D canvas laid over the top.
 // The simulation engine is untouched; this only reads it, like the 2D view.
-import { DIRS, TYPES, nodeCell } from '../core/engine.js';
+import { DIRS, TYPES, isInput, nodeCell } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
-import { BRANCHES, CELL, GATE_STYLE, PALETTE, drawPanel, lampHalo, isCaption } from './view.js';
+import { BRANCHES, CELL, GATE_STYLE, PALETTE, drawPanel, lampHalo, isCaption, offDie } from './view.js';
 import { MOTES, drawGoalTag, drawGuide, drawStroke } from './fx.js';
 
 const ISO_PITCH = Math.atan(1 / Math.SQRT2); // 35.26°, true isometric
@@ -58,6 +58,11 @@ ICON_OF.nib = 32; // past the hex digits
 ICON_OF.chip = 33;
 ICON_OF.pin = 34;
 ICON_OF.screen = 35;
+// [half width, height] of each block, for picking; other parts are gate-sized.
+// A little inside the real edges, so the middle of the cell behind a block can
+// still be reached.
+const SOLID = { lamp: [0.27, 0.68], source: [0.24, 0.61], switch: [0.42, 0.26], display: [0.38, 0.44], const: [0.3, 0.4] };
+const TALLEST = 0.7;
 const DIGIT0 = 16;
 const SEGMENTS = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f, 0x77, 0x7c, 0x39, 0x5e, 0x79, 0x71];
 
@@ -375,6 +380,41 @@ export class View3D {
     return [Math.floor(x), Math.floor(z)];
   }
 
+  refused() {
+    return offDie(this);
+  }
+
+  // The part whose block is under a screen point, or null. Blocks stand up, so
+  // the ground "under" the top of a lamp is really the cell behind it.
+  pick(sx, sy) {
+    const [gx, gz] = this.ground(sx, sy);
+    const { back } = this.basis();
+    const kx = back[0] / back[1], kz = back[2] / back[1]; // how the sight line moves per unit of height
+    const span = (a, k) => [Math.floor(Math.min(a, a + k * TALLEST)), Math.floor(Math.max(a, a + k * TALLEST))];
+    const [x0, x1] = span(gx, kx), [z0, z1] = span(gz, kz);
+    let best = null, top = -1;
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+      const c = this.engine.grid.get(x, z);
+      if (!c || TYPES[c.type].wire || TYPES[c.type].inert) continue;
+      const [hw, h] = SOLID[c.type] || [0.36, 0.58];
+      let lo = 0, hi = h; // heights at which the sight line is inside the block
+      for (const [a, k, mid] of [[gx, kx, x + 0.5], [gz, kz, z + 0.5]]) {
+        if (Math.abs(k) < 1e-6) {
+          if (Math.abs(a - mid) > hw) hi = -1;
+          continue;
+        }
+        const p = (mid - hw - a) / k, q = (mid + hw - a) / k;
+        lo = Math.max(lo, Math.min(p, q));
+        hi = Math.min(hi, Math.max(p, q));
+      }
+      if (hi >= lo && hi > top) {
+        top = hi;
+        best = [x, z];
+      }
+    }
+    return best;
+  }
+
   cellCenter(x, y) {
     return this.project(x + 0.5, 0, y + 0.5);
   }
@@ -500,9 +540,10 @@ export class View3D {
   }
 
   skipFly() {
-    if (!this.fly) return;
+    if (!this.fly) return false;
     this.setCam(this.fly.to);
     this.fly = null;
+    return true;
   }
 
   waveT(changeAt, dist, netIdx, now, windowMs) {
@@ -611,7 +652,9 @@ export class View3D {
   addPart(c, st, x, y, now, windowMs, ghost = false) {
     const cx = x + 0.5, cz = y + 0.5;
     const dir = c.dir || 0;
-    const nub = (lit, d = dir, y0 = 0.22) => this.box(cx + DIRS[d][0] * 0.42, y0, cz + DIRS[d][1] * 0.42, DIRS[d][0] ? 0.14 : 0.26, 0.16, DIRS[d][1] ? 0.14 : 0.26, lit ? C.traceOn : C.nubOff, lit ? 0.9 : 0);
+    // Outputs stick out of the block, at trace height; inputs are dark sockets.
+    const nub = (lit, d = dir, color = C.nubOff) => this.box(cx + DIRS[d][0] * 0.44, 0.17, cz + DIRS[d][1] * 0.44, DIRS[d][0] ? 0.14 : 0.34, 0.26, DIRS[d][1] ? 0.14 : 0.34, lit ? C.traceOn : color, lit ? 0.9 : 0);
+    const socket = (d) => this.box(cx + DIRS[d][0] * 0.42, 0.17, cz + DIRS[d][1] * 0.42, DIRS[d][0] ? 0.05 : 0.3, 0.18, DIRS[d][1] ? 0.05 : 0.3, C.plate);
     switch (c.type) {
       case 'source': {
         const pulse = this.reducedMotion ? 0.6 : 0.6 + 0.3 * Math.sin(now / 420);
@@ -622,11 +665,11 @@ export class View3D {
       case 'switch': {
         const k = st ? clamp01((now - st.toggledAt) / 140) : 1;
         const pos = c.on ? k : 1 - k; // 0 = off (west), 1 = on (east)
-        this.box(cx, 0.08, cz, 0.86, 0.16, 0.6, C.body);
-        this.box(cx, 0.17, cz, 0.6, 0.04, 0.18, c.on ? mix(C.spring, C.body, 0.5) : C.plate);
-        const lx = cx - 0.2 + 0.4 * pos;
-        this.box(lx, 0.36, cz, 0.12, 0.4, 0.12, C.knobOff);
-        this.box(lx, 0.6, cz, 0.2, 0.16, 0.2, c.on ? C.spring : C.knobOff, c.on ? 0.8 : 0);
+        // a mint-rimmed switch box, with a chunky slider in a dark slot
+        this.box(cx, 0.11, cz, 0.94, 0.22, 0.94, mix(C.body, C.spring, c.on ? 0.85 : 0.45), c.on ? 0.3 : 0);
+        this.box(cx, 0.14, cz, 0.8, 0.2, 0.8, C.body);
+        this.box(cx, 0.17, cz, 0.7, 0.18, 0.36, C.ground);
+        this.box(cx - 0.18 + 0.36 * pos, 0.32, cz, 0.3, 0.24, 0.46, c.on ? C.spring : C.white.map(() => 0.72), c.on ? 0.8 : 0);
         return;
       }
       case 'lamp': {
@@ -658,9 +701,14 @@ export class View3D {
         if (c.type === 'latch' || c.type === 'dff') out = st ? st.q : 0;
         const bodyC = mix(C.body, accent, 0.42);
         const pulse = c.type === 'clock' && out ? 0.25 : 0;
-        this.box(cx, 0.29, cz, 0.8, 0.58, 0.8, bodyC, pulse, icon, mix(accent, C.white, 0.35));
-        nub(!!out);
-        if (c.type === 'latch' || c.type === 'dff') nub(!!st && !st.q, c.type === 'latch' ? (dir + 2) & 3 : (dir + 1) & 3, 0.12);
+        this.box(cx, 0.29, cz, 0.82, 0.58, 0.82, bodyC, pulse, icon, mix(accent, C.white, 0.6));
+        nub(!!out, dir, mix(accent, C.white, 0.3));
+        if (c.type === 'latch' || c.type === 'dff') nub(!!st && !st.q, c.type === 'latch' ? (dir + 2) & 3 : (dir + 1) & 3);
+        if (TYPES[c.type].directional) {
+          const ports = TYPES[c.type].ports(c);
+          for (let d = 0; d < 4; d++) if (isInput(ports[d])) socket(d);
+          this.arrows.push([cx, cz, dir, ghost]);
+        }
       }
     }
   }
@@ -701,6 +749,7 @@ export class View3D {
 
     this.n = 0;
     this.glows = [];
+    this.arrows = []; // [x, z, dir, ghost] of parts that face somewhere
     this.addWires(now, windowMs, visible);
     for (const [k, c] of engine.grid.cells) {
       if (TYPES[c.type].wire) continue;
@@ -726,7 +775,7 @@ export class View3D {
         if (TYPES[c.type].wire) this.box(x + 0.5, 0.07, y + 0.5, 0.5, 0.12, 0.5, c.type === 'bus' ? C.busOn : C.traceOn, 0.6);
         else this.addPart(c, null, x, y, now, windowMs, true);
       }
-    } else if (this.hover && this.tool !== 'hand' && this.tool !== 'erase' && this.tool !== 'trace' && this.tool !== 'bus' && this.tool !== 'label') {
+    } else if (this.hover && !this.refused() && !engine.grid.get(...this.hover) && this.tool !== 'hand' && this.tool !== 'erase' && this.tool !== 'trace' && this.tool !== 'bus' && this.tool !== 'label') {
       this.addPart({ type: this.tool, on: false, ...this.ghost }, null, this.hover[0], this.hover[1], now, windowMs, true);
     }
 
@@ -788,6 +837,19 @@ export class View3D {
         lampHalo(ctx, sx, sy, cs * 1.25, g);
       }
       ctx.globalCompositeOperation = 'source-over';
+    }
+    // An arrow on the edge of each block's top: this way out.
+    if (cs >= 20 && this.arrows.length < 120) {
+      const paths = [new Path2D(), new Path2D()];
+      for (const [x, z, d, ghost] of this.arrows) {
+        const [dx, dz] = DIRS[d];
+        [[0.52, 0], [0.38, 0.14], [0.38, -0.14]].forEach(([f, s], i) => paths[+ghost][i ? 'lineTo' : 'moveTo'](...this.project(x + dx * f - dz * s, 0.58, z + dz * f + dx * s)));
+        paths[+ghost].closePath();
+      }
+      ctx.fillStyle = '#fff4dc';
+      ctx.fill(paths[0]);
+      ctx.fillStyle = PALETTE.traceOn;
+      ctx.fill(paths[1]);
     }
     for (const [k, c] of this.engine.grid.cells) {
       if (c.type !== 'screen') continue;
@@ -870,6 +932,6 @@ export class View3D {
     }
     drawStroke(ctx, this.stroke, (x, z) => this.project(x, 0.12, z), cs);
     if (this.selected) quad(...this.selected, PALETTE.select, 2);
-    if (this.hover) quad(...this.hover, this.tool === 'erase' ? PALETTE.erase : PALETTE.hover, 1.5);
+    if (this.hover) quad(...this.hover, this.tool === 'erase' || this.refused() ? PALETTE.erase : PALETTE.hover, 1.5);
   }
 }

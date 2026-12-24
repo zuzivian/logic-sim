@@ -43,7 +43,7 @@
     </div>
 
     <div id="inspector" class="inspector" hidden>
-      <span class="insp-name"></span>
+      <span class="insp-name"></span><span id="insp-aim" class="aim"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h13M11 5l8 7-8 7"/></svg></span>
       <button id="rotate" title="Rotate (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4v4h-4"/></svg><span class="label">Rotate</span></button>
       <span class="stepper" id="value-group">
         <span class="insp-label" id="value-label">Period</span>
@@ -105,7 +105,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="16" cy="12" r="3" class="mint-fill"/></svg>
         <span class="label">Toggle</span><kbd>G</kbd>
       </button>
-      <button data-tool="lamp" title="Lamp: lights when a touching trace is live (L)">
+      <button data-tool="lamp" title="Lamp: lights when a trace joined to it is live (L)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="4" class="amber-fill"/></svg>
         <span class="label">Lamp</span><kbd>L</kbd>
       </button>
@@ -195,7 +195,7 @@
         <span class="glyph screen">SCR</span>
         <span class="label">Screen</span>
       </button>
-      <button data-tool="display" title="Display: shows the bus it touches as a hex digit (7)">
+      <button data-tool="display" title="Display: shows the bus joined to it as a hex digit (7)">
         <span class="glyph seg">8</span>
         <span class="label">Display</span><kbd>7</kbd>
       </button>
@@ -330,8 +330,14 @@
           <div id="fd-options" class="fd-options"></div>
         </div>
       </section>
-      <section class="dlg-foot">
-        <button id="fd-go" type="submit" class="primary" value="go">Open for business</button>
+      <section id="fd-sure" class="fd-sure" hidden>
+        <p>Erases your company, money and parts. Keep this code to return.</p>
+        <div class="fd-code"><input id="fd-code" type="text" readonly aria-label="Save code"><button id="fd-copy" type="button" class="primary">Copy save code</button></div>
+        <div class="fd-choice"><button id="fd-keep" type="button">Keep my company</button><button id="fd-wipe" type="button" class="danger">Erase and start over</button></div>
+      </section>
+      <section class="dlg-foot" id="fd-foot">
+        <button id="fd-go" value="go" class="primary">Open for business</button>
+        <button id="fd-reset" type="button" class="danger" hidden>Start over</button>
       </section>
     </form>
   </dialog>

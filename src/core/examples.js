@@ -444,14 +444,17 @@ function islands(grid) {
   return out;
 }
 
+// `solves`: the contract an example is the answer to. The board panel leaves it
+// out until that has shipped: it looks like the order, but nothing on it is
+// fixed and there is no Check.
 export const EXAMPLES = [
   { id: 'gallery', name: 'Parts gallery', build: gallery },
-  { id: 'half-adder', name: 'Half adder', build: halfAdder },
-  { id: 'full-adder', name: 'Full adder', build: fullAdder },
+  { id: 'half-adder', name: 'Half adder', solves: 'half-adder', build: halfAdder },
+  { id: 'full-adder', name: 'Full adder', solves: 'full-adder', build: fullAdder },
   { id: 'adder4', name: '4-bit adder', build: adder4 },
   { id: 'memory', name: 'Latch & flip-flop', build: memory },
-  { id: 'register', name: '4-bit register', build: register4 },
+  { id: 'register', name: '4-bit register', solves: 'register', build: register4 },
   { id: 'counter', name: '4-bit counter', build: () => counter4() },
   { id: 'bus', name: 'Bus & display', build: busDisplay },
-  { id: 'counter-display', name: 'Counter on a display', build: () => counterDisplay() },
+  { id: 'counter-display', name: 'Counter on a display', solves: 'counter-display', build: () => counterDisplay() },
 ];

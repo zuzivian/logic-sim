@@ -47,6 +47,14 @@ export class WireStroke {
     this.blocked = null; // where the wire can't follow
   }
 
+  // A copy to try an ending on, without losing the stroke so far.
+  clone() {
+    const c = Object.assign(Object.create(WireStroke.prototype), this);
+    for (const k of Object.keys(c)) if (c[k] instanceof Map && k !== 'grid') c[k] = new Map(c[k]);
+    c.path = [...this.path];
+    return c;
+  }
+
   start(x, y) {
     this.at = [x, y];
     this.step([x, y]);

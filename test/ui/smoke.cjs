@@ -46,7 +46,8 @@ const seedWith = (json) => async (ctx) =>
     localStorage.setItem('sparkloom.tour.v1', '1');
     if (!localStorage.getItem('sparkloom.career.v1')) localStorage.setItem('sparkloom.career.v1', c);
   }, json);
-const SEED = seedWith(careerJSON({ owned: SHOP_ALL }));
+// the 4-bit register and counter have shipped too, so their finished examples are on offer
+const SEED = seedWith(careerJSON({ owned: SHOP_ALL, done: { ...DONE, register: DONE.wire, 'counter-display': DONE.wire } }));
 
 async function open(browser, base, opts, seed = SEED) {
   const ctx = await browser.newContext({ ...opts, permissions: ['clipboard-read', 'clipboard-write'] });

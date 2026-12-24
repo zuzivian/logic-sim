@@ -103,6 +103,15 @@ shows where it will run, and nothing changes underneath.
 - A part, bridge or IP block joins wires that end where it lands, not ones that
   pass. Turning or swapping a part keeps its wires.
 - Other parts go down one per press, even if your finger slides.
+- **Which way it faces**: an amber arrow on the tool, and by its name in the top
+  bar, shows where the next part's output will point. **Rotate** turns the part
+  you just placed. Pick the tool again (or press **R** over an empty cell) to
+  turn the next one instead. Turning one never changes the other.
+- In 3D, blocks can be aimed at anywhere you see them: a wire dragged to the top
+  of a lamp ends at that lamp, not on the row behind it (`pick` in
+  `src/ui/view3d.js`).
+
+![Toggles are mint-rimmed switch boxes; every gate has dark input sockets and an arrow out of its front, in 3D and 2D](docs/parts-facing.png)
 
 `test/wiring.test.js` covers the rules, and checks that the cues match the nets
 the engine really joins. `test/ui/wiring.cjs` does it with a real mouse and
@@ -163,8 +172,9 @@ shipped work. Every company in the game is invented.
 - **One-time tips** (`src/ui/coach.js`): the first time a wire, gate,
   toggle, lamp, clock, the shop, IP stamps or a process node appears, a
   bubble points at it for a few seconds, in six words or fewer. Any tap
-  dismisses it. A tap on a bubble or card itself only closes it and never
-  reaches the board underneath. Old saves skip these.
+  dismisses it, and a tap that closes a bubble, a card or the opening camera
+  flight does only that: nothing is placed. You can still drag a wire straight
+  through a bubble, or tap a cell the guide is pulsing. Old saves skip these.
 - **Cards, not paragraphs**: each contract card has a tiny animated
   toggle-and-lamp demo (`src/ui/demo.js`), the pay as a coin chip and the
   targets as star chips. The brief, truth table, hint and "what you learned"
@@ -201,8 +211,11 @@ shipped work. Every company in the game is invented.
   the cheapest part that opens one (`nextBuy`). If you can't afford it, that
   customer pays the rest (`priceOf`), so you can't get stuck.
 - **Locks**: while a contract is open, parts you don't own are hidden from the
-  toolbar and you can't build off the die. The sandbox, its parts gallery and
-  its examples show only parts you own or have unlocked. The order's own
+  toolbar and you can't build off the die: the outline under the pointer turns
+  rose there, and aiming within a cell of the edge counts as the edge. The
+  sandbox, its parts gallery and its examples show only parts you own or have
+  unlocked. An example that is the finished answer to a contract (Half adder, for
+  one) stays off the list until you've shipped it. The order's own
   toggles, lamps, displays and labels are fixed: Erase and Delete leave them
   alone.
 - **Framing**: in 3D, opening a contract, or pressing **F**, frames the order at
@@ -221,6 +234,9 @@ shipped work. Every company in the game is invented.
 - **Saving**: your company lives in localStorage. **More → Save code** copies a
   code (`SLC1.…`), and pasting a code there moves a company between browsers.
   There are no accounts, no real money and no ads.
+- **Start over**: the pencil by your company opens its dialog, and **Start over**
+  there shows your save code to copy before anything is erased. It clears the
+  company, best scores and daily streak; boards you saved by name stay.
 
 ### Process nodes and IP blocks
 

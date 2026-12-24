@@ -1,7 +1,7 @@
 // Canvas renderer. Draws the board every animation frame; signal changes
 // are drawn as waves that travel from each net's drivers, plus little
 // sparks that drift along live traces so current visibly "flows".
-import { DIRS, TYPES, nodeCell, opp, wireNode } from '../core/engine.js';
+import { DIRS, TYPES, isInput, nodeCell, opp, wireNode } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
 import { MOTES, drawGoalTag, drawGuide, drawStroke } from './fx.js';
 
@@ -71,6 +71,9 @@ const SPARK_GAP = 0.9; // cells between sparks
 export const BRANCHES = new Set([7, 11, 13, 14, 15]); // connection masks with three or more sides
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const easeOut = (t) => 1 - (1 - t) * (1 - t);
+
+// Is the pointer somewhere the die doesn't reach, with a part to put down?
+export const offDie = ({ die: d, hover: h, tool }) => !!d && !!h && tool !== 'hand' && tool !== 'erase' && (h[0] < d.x0 || h[0] > d.x1 || h[1] < d.y0 || h[1] > d.y1);
 
 export class View {
   constructor(canvas, engine) {
@@ -570,20 +573,23 @@ export class View {
       ctx.arc(cx, cy, cs * 0.11, 0, Math.PI * 2);
       ctx.fill();
     } else if (c.type === 'switch') {
-      // "Toggle": a pill with a sliding knob.
+      // "Toggle": a mint-rimmed box holding a pill with a sliding knob.
       const t = st ? clamp01((now - st.toggledAt) / 140) : 1;
       const k = easeOut(t);
       const onPos = c.on ? k : 1 - k;
-      rr(sx + cs * 0.12, sy + cs * 0.24, cs * 0.76, cs * 0.52, cs * 0.26);
+      rr(sx + cs * 0.05, sy + cs * 0.05, cs * 0.9, cs * 0.9, cs * 0.16);
       ctx.fillStyle = P.body;
       ctx.fill();
-      ctx.lineWidth = Math.max(1, cs * 0.05);
-      ctx.strokeStyle = c.on ? P.spring : P.bodyEdge;
+      ctx.lineWidth = Math.max(1.5, cs * 0.07);
+      ctx.strokeStyle = c.on ? P.spring : '#4f9c83';
       ctx.stroke();
-      const kx = sx + cs * (0.38 + 0.24 * onPos);
-      ctx.fillStyle = c.on ? P.spring : P.knobOff;
+      rr(sx + cs * 0.15, sy + cs * 0.29, cs * 0.7, cs * 0.42, cs * 0.21);
+      ctx.fillStyle = c.on ? '#2c6b57' : P.bg;
+      ctx.fill();
+      const kx = sx + cs * (0.36 + 0.28 * onPos);
+      ctx.fillStyle = c.on ? P.spring : '#c3c9dc';
       ctx.beginPath();
-      ctx.arc(kx, cy, cs * 0.17, 0, Math.PI * 2);
+      ctx.arc(kx, cy, cs * 0.18, 0, Math.PI * 2);
       ctx.fill();
     } else if (c.type === 'lamp') {
       const glow = this.lampGlow(st, now, windowMs);
@@ -662,16 +668,29 @@ export class View {
     ctx.translate(cx, cy);
     ctx.rotate(((c.dir || 0) * Math.PI) / 2);
     ctx.beginPath();
-    ctx.roundRect(-cs * 0.36, -cs * 0.34, cs * 0.66, cs * 0.68, [cs * 0.12, cs * 0.3, cs * 0.3, cs * 0.12]);
+    ctx.roundRect(-cs * 0.4, -cs * 0.4, cs * 0.72, cs * 0.8, [cs * 0.1, cs * 0.34, cs * 0.34, cs * 0.1]);
     ctx.fillStyle = P.body;
     ctx.fill();
     ctx.lineWidth = line;
     ctx.strokeStyle = style.accent;
     ctx.stroke();
-    // Output nub.
+    // Inputs: dark sockets. Output: an arrow out of the front.
+    const ports = TYPES[c.type].ports({ ...c, dir: 0 });
+    ctx.fillStyle = P.bg;
+    ctx.strokeStyle = style.accent;
+    for (let d = 0; d < 4; d++) {
+      if (!isInput(ports[d])) continue;
+      ctx.beginPath();
+      ctx.arc(DIRS[d][0] * cs * 0.4, DIRS[d][1] * cs * 0.4, cs * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.beginPath();
-    ctx.arc(cs * 0.36, 0, cs * 0.09, 0, Math.PI * 2);
-    ctx.fillStyle = out ? P.traceOn : P.knobOff;
+    ctx.moveTo(cs * 0.5, 0);
+    ctx.lineTo(cs * 0.3, -cs * 0.17);
+    ctx.lineTo(cs * 0.3, cs * 0.17);
+    ctx.closePath();
+    ctx.fillStyle = out ? P.traceOn : '#fff4dc';
     ctx.fill();
     if (c.type === 'latch' || c.type === 'dff') {
       // Second output (not-Q): back for the latch, right side for the flip-flop.
@@ -713,7 +732,7 @@ export class View {
         : c.type === 'join' || c.type === 'split' ? `b${c.bit ?? 0}`
         : style.label;
       const dy = c.type === 'delay' ? -cs * 0.06 : 0;
-      this.label(text, cx - DIRS[c.dir || 0][0] * cs * 0.03, cy + dy, cs * (text.length > 3 ? 0.16 : text.length > 2 ? 0.2 : 0.24), style.accent);
+      this.label(text, cx - DIRS[c.dir || 0][0] * cs * 0.02, cy - DIRS[c.dir || 0][1] * cs * 0.02 + dy, cs * (text.length > 3 ? 0.18 : text.length > 2 ? 0.23 : 0.28), style.accent);
     }
   }
 
@@ -778,7 +797,8 @@ export class View {
     const cell = this.engine.grid.get(x, y);
     const tool = this.tool;
     ctx.save();
-    if (tool === 'erase') {
+    const refused = offDie(this);
+    if (tool === 'erase' || refused) {
       ctx.strokeStyle = PALETTE.erase;
       ctx.setLineDash([cs * 0.12, cs * 0.08]);
     } else {
@@ -805,7 +825,7 @@ export class View {
       }
       return;
     }
-    if (!cell && tool !== 'hand' && tool !== 'erase') {
+    if (!cell && !refused && tool !== 'hand' && tool !== 'erase') {
       if (tool === 'trace' || tool === 'bridge' || tool === 'bus') {
         ctx.save();
         ctx.globalAlpha = 0.45;

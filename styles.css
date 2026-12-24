@@ -734,3 +734,21 @@ body.at-home > .bar, body.at-home > .workspace { visibility: hidden; }
   .level-banner { top: 30%; }
   .level-banner.solved { top: auto; bottom: 10px; }
 }
+
+/* Which way a part will face (updateAim in main.js) */
+.aim { display: inline-grid; place-items: center; width: 18px; height: 18px; transform: rotate(var(--aim, 0deg)); transition: transform 0.15s; }
+.aim[hidden] { display: none; }
+.aim svg { width: 16px; height: 16px; }
+.aim svg * { fill: none; stroke: var(--amber); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.tools .aim { position: absolute; left: 6px; top: 3px; width: 13px; height: 13px; }
+.tools .aim svg { width: 13px; height: 13px; }
+@media (prefers-reduced-motion: reduce) { .aim { transition: none; } }
+
+/* Start over, inside the company dialog */
+#fd-foot { display: flex; justify-content: space-between; position: sticky; bottom: 0; background: var(--panel); }
+.fd-sure p { margin: 0 0 12px; }
+.fd-sure > div { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.fd-choice { justify-content: space-between; }
+.fd-sure button { border-color: var(--line); }
+.fd-code input { flex: 1; min-width: 0; height: 36px; padding: 0 10px; font: 12px ui-monospace, monospace; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; }
+.fd-sure[hidden], #fd-foot[hidden], .fd-grid[hidden] { display: none; }
