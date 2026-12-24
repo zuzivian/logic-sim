@@ -34,7 +34,7 @@ const cdisp = counterDisplay();
 export const LEVELS = [
   {
     id: 'wire',
-    learned: 'A trace is just a wire: everything it touches shares one signal, instantly.',
+    learned: 'A trace is just a wire: everything it joins shares one signal, instantly.',
     name: 'Light it up',
     brief: 'Make the lamp Q follow the toggle A.',
     hint: 'Pick Trace (T) and drag along the empty cells between A and Q. Traces join their neighbours, but never diagonally.',

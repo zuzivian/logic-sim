@@ -21,10 +21,11 @@ function drag(grid, points, { type = 'trace', inside } = {}) {
   for (const p of points.slice(1)) s.move(...p);
   assert.deepEqual([...grid.cells].map(([k, c]) => [k, JSON.stringify(c)]), [...before], 'the board is untouched while dragging');
   const links = s.links();
-  for (const [x, y] of s.added()) grid.set(x, y, { type });
-  for (const [k, c] of before) assert.equal(JSON.stringify(grid.cells.get(k)), c, `${k} was replaced`);
+  const laid = s.added().map(String);
+  s.lay();
+  for (const [k, c] of before) assert.equal(grid.cells.get(k).type, JSON.parse(c).type, `${k} was replaced`);
   e.ensureBuilt();
-  return { s, e, links, laid: s.added.call({ path: s.path, grid: board([]) }).map(String) };
+  return { s, e, links, laid };
 }
 const joined = (e, a, b) => e.wires.get(a).net === e.wires.get(b).net;
 const connected = (path) => path.every((p, i) => !i || Math.abs(p[0] - path[i - 1][0]) + Math.abs(p[1] - path[i - 1][1]) === 1);
@@ -43,8 +44,7 @@ test('starting on a toggle or gate wires from it and leaves it alone', () => {
   const g = board([[0, 0, { type: 'switch', on: true }], [5, 0, { type: 'nand', dir: 0 }]]);
   const { links, laid } = drag(g, [[0, 0], [5, 0]]);
   assert.deepEqual(laid, ['1,0', '2,0', '3,0', '4,0']);
-  assert.equal(links.filter((l) => l.ok).length, 2);
-  assert.equal(links.filter((l) => !l.ok).length, 0);
+  assert.deepEqual(links.map((l) => String(l.to)), ['0,0', '5,0']);
 });
 
 test('a tap on a part lays nothing', () => {
@@ -72,31 +72,53 @@ test('a diagonal flick onto a part arrives at a side that connects', () => {
   assert.deepEqual(s.path.at(-1), [5, 3], 'NOT only listens at its back');
 });
 
-test('a route keeps clear of other wires when there is room', () => {
+test('a route goes round other wires when there is room', () => {
   const g = board(Array.from({ length: 5 }, (_, i) => [i + 1, 1, T]));
-  const { links } = drag(g, [[0, -2], [8, 3]]);
-  assert.equal(links.filter((l) => !l.ok).length, 0, JSON.stringify(links));
+  const { links, laid } = drag(g, [[0, -2], [8, 3]]);
+  assert.deepEqual(links, []);
+  assert.equal(laid.length, 14);
 });
 
-test('brushing past or crossing another wire is flagged; where the wire ends is not', () => {
-  const lane = Array.from({ length: 5 }, (_, i) => [i + 2, 1, T]);
-  const past = drag(board(lane), [[0, 0], [8, 0]]).links;
-  assert.equal(past.filter((l) => !l.ok).length, 5);
-  const across = drag(board(lane), [[4, -2], [4, 4]]).links;
-  assert.deepEqual(across.filter((l) => !l.ok).map((l) => String(l.from)), ['4,0', '4,1', '4,2']);
-  const onto = drag(board(lane), [[4, -2], [4, 1]]).links;
-  assert.ok(onto.some((l) => l.ok) && onto.every((l) => l.ok), JSON.stringify(onto));
+test('passing beside a wire, a lamp or a gate input joins nothing', () => {
+  const lane = Array.from({ length: 5 }, (_, i) => [i + 2, 1, T]); // from before masks
+  const g = board([...lane, [8, 1, { type: 'lamp' }], [10, 1, { type: 'nand', dir: 0 }], [3, -1, { type: 'switch' }]]);
+  const { links, e } = drag(g, [[0, 0], [14, 0]]);
+  assert.deepEqual(links, []);
+  assert.ok(!joined(e, '3,0', '3,1'));
+  for (const port of ['8,1:3', '10,1:3', '3,-1:1']) assert.notEqual(e.portNet.get(port), e.wires.get('0,0').net, port);
 });
 
-test('the cue matches what the engine really joins', () => {
-  // a nand whose side input the wire passes, and an unrelated lane
-  const g = board([[3, 1, { type: 'nand', dir: 0 }], [6, 1, T], [6, 2, T], [9, 2, T]]);
-  const { links, e } = drag(g, [[0, 0], [9, 0]]);
-  const flagged = new Set(links.filter((l) => !l.ok).map((l) => String(l.to)));
-  assert.deepEqual([...flagged], ['6,1']);
-  assert.ok(links.some((l) => l.ok && String(l.to) === '3,1'), 'the spare input shows as a plain connection');
-  assert.ok(joined(e, '0,0', '6,1') && !joined(e, '0,0', '9,2'));
-  assert.equal(e.portNet.get('3,1:3'), e.wires.get('0,0').net);
+test('starting or ending on a wire joins it, and so does dragging across it', () => {
+  const lane = () => { const g = new Grid(); drag(g, [[2, 1], [6, 1]]); return g; };
+  const onto = drag(lane(), [[4, -2], [4, 1]]);
+  assert.deepEqual(onto.links.map((l) => String(l.to)), ['4,1']);
+  assert.ok(joined(onto.e, '4,-2', '2,1'));
+  assert.ok(joined(drag(lane(), [[4, 1], [4, -2]]).e, '4,-2', '6,1'));
+  const across = drag(lane(), [[4, -2], [4, 4]]).e;
+  assert.ok(joined(across, '4,-2', '4,1') && joined(across, '4,4', '4,1'));
+});
+
+test('two wires already side by side are joined by dragging from one to the other', () => {
+  const g = new Grid();
+  drag(g, [[0, 0], [6, 0]]);
+  const { e } = drag(g, [[0, 1], [6, 1]]);
+  assert.ok(!joined(e, '3,0', '3,1'));
+  assert.ok(joined(drag(g, [[3, 0], [3, 1]]).e, '3,0', '3,1'));
+});
+
+test('a wire dragged onto a lamp and on past it joins the lamp; backing off undoes that', () => {
+  const lamp = () => board([[4, 0, { type: 'lamp' }]]);
+  const on = drag(lamp(), [[0, 0], [4, 0], [4, 3], [8, 3]]);
+  assert.equal(on.e.portNet.get('4,0:2'), on.e.wires.get('0,0').net);
+  const off = drag(lamp(), [[0, 0], [4, 0], [2, 0], [2, 3]]);
+  assert.notEqual(off.e.portNet.get('4,0:2'), off.e.wires.get('0,0').net);
+});
+
+test('a hairpin keeps both its lanes, unjoined', () => {
+  const { e, laid } = drag(new Grid(), [[0, 0], [0, 4], [1, 4], [1, 0]]);
+  assert.equal(laid.length, 10);
+  assert.equal(e.wires.get('0,1').conn, 0b1010);
+  assert.equal(e.wires.get('1,1').conn, 0b1010);
 });
 
 test('dragging back takes the end off; a one-cell wobble is ironed out', () => {
@@ -121,24 +143,38 @@ test('a wire stops at the die edge', () => {
   assert.ok(s.blocked);
 });
 
-// Every wire step of the guided contracts, dragged end to end in one go.
+// Every wire step of the guided contracts, however the player splits it into
+// strokes and taps, each drawn either way.
+const rng = (seed) => () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 8) / (0x7fffffff >> 8);
 for (const [id, guide] of Object.entries(GUIDES)) {
-  test(`guide ${id}: its wires can be dragged, with no false alarm`, () => {
-    const g = levelById(id).build();
-    for (const step of guide) {
-      if (step.tool !== 'trace') {
-        for (const [x, y] of step.cells) g.set(x, y, { type: step.tool, dir: step.dir });
-        continue;
+  test(`guide ${id}: drawing its cells solves it, in any pieces`, () => {
+    for (let seed = 0; seed < 100; seed++) {
+      const rand = rng(seed + 1);
+      const g = levelById(id).build();
+      const drawn = [];
+      for (const step of guide) {
+        if (step.tool !== 'trace') {
+          for (const [x, y] of step.cells) g.set(x, y, { type: step.tool, dir: step.dir });
+          continue;
+        }
+        const runs = [];
+        for (const p of step.cells) {
+          const r = runs.find((q) => [q[0], q.at(-1)].some((o) => Math.abs(o[0] - p[0]) + Math.abs(o[1] - p[1]) === 1));
+          if (!r) runs.push([p]);
+          else if (Math.abs(r.at(-1)[0] - p[0]) + Math.abs(r.at(-1)[1] - p[1]) === 1) r.push(p);
+          else r.unshift(p);
+        }
+        for (const r of runs) {
+          for (let i = 0, n; i < r.length; i += n) {
+            n = seed ? 1 + Math.floor(rand() * r.length) : r.length;
+            drawn.push(r.slice(i, i + n));
+            if (seed && rand() < 0.4) drawn.at(-1).reverse();
+            drag(g, drawn.at(-1));
+          }
+        }
       }
-      const runs = [];
-      for (const p of step.cells) {
-        const r = runs.find((q) => [q[0], q.at(-1)].some((o) => Math.abs(o[0] - p[0]) + Math.abs(o[1] - p[1]) === 1));
-        if (!r) runs.push([p]);
-        else if (Math.abs(r.at(-1)[0] - p[0]) + Math.abs(r.at(-1)[1] - p[1]) === 1) r.push(p);
-        else r.unshift(p);
-      }
-      for (const r of runs) assert.deepEqual(drag(g, r).links.filter((l) => !l.ok), [], `${id} ${JSON.stringify(r)}`);
+      const res = levelById(id).check(g);
+      assert.equal(res.pass, true, `seed ${seed}: ${JSON.stringify(drawn)}`);
     }
-    assert.equal(levelById(id).check(g).pass, true);
   });
 }

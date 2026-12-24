@@ -1,7 +1,7 @@
 // Canvas renderer. Draws the board every animation frame; signal changes
 // are drawn as waves that travel from each net's drivers, plus little
 // sparks that drift along live traces so current visibly "flows".
-import { DIRS, TYPES, nodeCell } from '../core/engine.js';
+import { DIRS, TYPES, nodeCell, opp, wireNode } from '../core/engine.js';
 import { parseKey } from '../core/grid.js';
 import { MOTES, drawGoalTag, drawGuide, drawStroke } from './fx.js';
 
@@ -68,6 +68,7 @@ const MAX_STEP_MS = 45; // fastest a wave may crawl per cell
 const SPARK_SPEED = 2.2; // cells per second
 const SPARK_GAP = 0.9; // cells between sparks
 
+export const BRANCHES = new Set([7, 11, 13, 14, 15]); // connection masks with three or more sides
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const easeOut = (t) => 1 - (1 - t) * (1 - t);
 
@@ -207,7 +208,7 @@ export class View {
     }
     // Two layers so the north-south half of a bridge draws over the
     // east-west half.
-    const layer = () => ({ dim: new Path2D(), lit: new Path2D(), sparks: new Path2D() });
+    const layer = () => ({ dim: new Path2D(), lit: new Path2D(), sparks: new Path2D(), dots: new Path2D(), dotsLit: new Path2D() });
     const base = layer();
     const over = layer();
     const busL = layer(); // buses draw as wider teal ribbons
@@ -249,10 +250,14 @@ export class View {
       const cx = x * cs + this.ox + half;
       const cy = y * cs + this.oy + half;
       if (bridge) {
-        // Always show the full crossing so a bridge reads as a bridge.
-        const vert = Ly === over;
-        Ly.dim.moveTo(cx - (vert ? 0 : half), cy - (vert ? half : 0));
-        Ly.dim.lineTo(cx + (vert ? 0 : half), cy + (vert ? half : 0));
+        // Always show the crossing so a bridge reads as a bridge; a free end
+        // stops short, so it doesn't look joined to what's beside it.
+        const a = id.endsWith('#v') ? 1 : 0;
+        for (const d of [a, a + 2]) {
+          const len = w.conn & (1 << d) ? half : half * 0.55;
+          Ly.dim.moveTo(cx, cy);
+          Ly.dim.lineTo(cx + DIRS[d][0] * len, cy + DIRS[d][1] * len);
+        }
       } else if (!w.conn) {
         Ly.dim.moveTo(cx + cs * 0.13, cy);
         Ly.dim.arc(cx, cy, cs * 0.13, 0, Math.PI * 2);
@@ -262,6 +267,12 @@ export class View {
             Ly.dim.moveTo(cx, cy);
             Ly.dim.lineTo(cx + DIRS[d][0] * half, cy + DIRS[d][1] * half);
           }
+        }
+        if (BRANCHES.has(w.conn)) {
+          const dots = w.lit ? Ly.dotsLit : Ly.dots; // a solder dot where wires branch
+          const r = cs * (Ly === busL ? 0.3 : 0.2);
+          dots.moveTo(cx + r, cy);
+          dots.arc(cx, cy, r, 0, Math.PI * 2);
         }
       }
       const t = this.waveT(w.changeAt, w.dist, w.net, now, windowMs);
@@ -308,6 +319,10 @@ export class View {
       ctx.strokeStyle = P.traceCore;
       ctx.lineWidth = cs * 0.07;
       ctx.stroke(Ly.lit);
+      ctx.fillStyle = P.traceOff;
+      ctx.fill(Ly.dots);
+      ctx.fillStyle = P.traceOn;
+      ctx.fill(Ly.dotsLit);
       ctx.fillStyle = P.spark;
       ctx.fill(Ly.sparks);
     };
@@ -329,6 +344,10 @@ export class View {
     ctx.strokeStyle = P.bg;
     ctx.lineWidth = cs * 0.12;
     ctx.stroke(busL.lit);
+    ctx.fillStyle = P.busOff;
+    ctx.fill(busL.dots);
+    ctx.fillStyle = P.busOn;
+    ctx.fill(busL.dotsLit);
     ctx.fillStyle = P.spark;
     ctx.fill(busL.sparks);
 
@@ -349,7 +368,7 @@ export class View {
     this.drawSelection();
     this.drawHover(now, windowMs);
     this.drawMoments(now);
-    drawStroke(ctx, this.stroke, now, (x, y) => [x * cs + this.ox, y * cs + this.oy], cs, this.reducedMotion);
+    drawStroke(ctx, this.stroke, (x, y) => [x * cs + this.ox, y * cs + this.oy], cs);
   }
 
   // Framebuffer screens: a 16 x 16 panel standing above each screen part.
@@ -443,8 +462,10 @@ export class View {
       const cx = x * cs + this.ox + half, cy = y * cs + this.oy + half;
       for (let d = 0; d < 4; d++) {
         if (ports[d] === 'none') continue;
-        const n = cells.get(`${x + DIRS[d][0]},${y + DIRS[d][1]}`);
+        const nk = `${x + DIRS[d][0]},${y + DIRS[d][1]}`;
+        const n = cells.get(nk);
         if (!n || !TYPES[n.type].wire) continue;
+        if (!(engine.wires.get(wireNode(nk, n, opp(d)))?.conn & (1 << opp(d)))) continue; // only passing by
         const net = engine.nets[engine.portNet.get(`${k}:${d}`)];
         const on = net && net.value && net.wires.length;
         const bus = ports[d] === 'bin' || ports[d] === 'bout';

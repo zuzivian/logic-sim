@@ -6,6 +6,10 @@
 //   'out' (drives a signal), 'in' (reads a signal) or 'none'.
 // * Trace cells join with orthogonal trace neighbours and with any port that
 //   faces them. Ports that face each other directly also join.
+// * A drawn trace or bus carries `mask`, the sides it connects on (bit d for
+//   DIRS[d]). Both cells of a pair must agree, so a masked wire joins only
+//   what it was drawn to. A cell with no mask (every board made before masks)
+//   agrees on all sides: the touch rule above.
 // * Each connected group is a *net*. A net is high when any 'out' port in it
 //   is high (wired-OR). Nets settle instantly: a trace has no delay.
 // * Components that hold state (gates, delays, clocks; slice 2) compute their
@@ -60,6 +64,8 @@ function rel(dir = 0, roles) {
   }
   return p;
 }
+// Does this cell let a wire connect on side d?
+export const opens = (c, d) => c.mask === undefined || ((c.mask >> d) & 1) === 1;
 const side = (c, s) => ((c.dir || 0) + { front: 0, right: 1, back: 2, left: 3 }[s]) & 3;
 
 // A gate combines only the inputs that are actually wired to something, so
@@ -411,7 +417,7 @@ export class Engine {
           const a = node(id);
           const nk = key(x + DIRS[d][0], y + DIRS[d][1]);
           const n = cells.get(nk);
-          if (!n) continue;
+          if (!n || !opens(c, d) || !opens(n, opp(d))) continue;
           const role = TYPES[n.type].wire ? null : portAt(n, opp(d));
           if (TYPES[n.type].wire) {
             if (wireKind(n, opp(d)) !== wireKind(c, d)) continue;
@@ -491,7 +497,7 @@ export class Engine {
         if (!n || !TYPES[n.type].wire) continue;
         const id = wireNode(nk, n, opp(d));
         const w = wires.get(id);
-        if (w && !seen.has(id)) {
+        if (w && w.conn & (1 << opp(d)) && !seen.has(id)) {
           seen.add(id);
           w.dist = 0;
           w.enter = opp(d);
@@ -536,7 +542,7 @@ export class Engine {
         const nk = key(x + DIRS[d][0], y + DIRS[d][1]);
         const n = cells.get(nk);
         const w = n && TYPES[n.type].wire && wires.get(wireNode(nk, n, opp(d)));
-        if (w) st.arrive[d] = w.dist + 1;
+        if (w && w.conn & (1 << opp(d))) st.arrive[d] = w.dist + 1;
       }
       comps.set(k, st);
     }

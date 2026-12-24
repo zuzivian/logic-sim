@@ -173,11 +173,10 @@ export function drawGuide(ctx, guide, now, corners, center, scale = 1, reduced =
   ctx.restore();
 }
 
-// The wire being dragged: a pale line where it will go, a mint ring where it
-// connects at its ends, and a rose "!" wherever it would also join a net it
-// only brushes past. `pt(x, y)` maps cell coordinates (centre = +0.5) to the
-// screen; `cs` is the cell size in pixels.
-export function drawStroke(ctx, stroke, now, pt, cs, reduced = false) {
+// The wire being dragged: a pale line where it will go, and a mint ring at
+// everything it will connect to. `pt(x, y)` maps cell coordinates (centre =
+// +0.5) to the screen; `cs` is the cell size in pixels.
+export function drawStroke(ctx, stroke, pt, cs) {
   if (!stroke) return;
   const mid = ([x, y]) => pt(x + 0.5, y + 0.5);
   const edge = (a, b) => pt((a[0] + b[0] + 1) / 2, (a[1] + b[1] + 1) / 2);
@@ -185,11 +184,14 @@ export function drawStroke(ctx, stroke, now, pt, cs, reduced = false) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const line = new Path2D();
-  for (const { cells, from, to } of stroke.pieces()) {
-    const beside = (p, q) => q && Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) === 1;
-    line.moveTo(...(beside(cells[0], from) ? edge(cells[0], from) : mid(cells[0])));
+  const links = stroke.links();
+  for (const { cells } of stroke.pieces()) {
+    line.moveTo(...mid(cells[0]));
     for (const p of cells) line.lineTo(...mid(p));
-    if (beside(cells.at(-1), to)) line.lineTo(...edge(cells.at(-1), to));
+  }
+  for (const l of links) {
+    line.moveTo(...mid(l.from));
+    line.lineTo(...edge(l.from, l.to));
   }
   const w = Math.max(3, cs * 0.2);
   ctx.strokeStyle = 'rgba(255, 224, 163, 0.28)';
@@ -199,38 +201,12 @@ export function drawStroke(ctx, stroke, now, pt, cs, reduced = false) {
   ctx.lineWidth = w;
   ctx.stroke(line);
   const r = Math.max(6, cs * 0.24);
-  const pulse = reduced ? 1 : 1 + 0.18 * Math.sin(now / 110);
-  const links = stroke.links();
   for (const l of links) {
-    if (!l.ok) continue;
     ctx.beginPath();
     ctx.arc(...edge(l.from, l.to), r, 0, Math.PI * 2);
     ctx.strokeStyle = '#6ff0c0';
     ctx.lineWidth = Math.max(2, r * 0.35);
     ctx.stroke();
-  }
-  const shown = new Set(); // one "!" per net, a bar at every touching cell
-  for (const l of links) {
-    if (l.ok) continue;
-    ctx.beginPath();
-    ctx.moveTo(...mid(l.from));
-    ctx.lineTo(...mid(l.to));
-    ctx.strokeStyle = '#ff6b7a';
-    ctx.lineWidth = w;
-    ctx.stroke();
-    if (shown.has(l.net)) continue;
-    shown.add(l.net);
-    const [x, y] = edge(l.from, l.to);
-    const R = Math.max(9, r * 1.2) * pulse;
-    ctx.beginPath();
-    ctx.arc(x, y, R, 0, Math.PI * 2);
-    ctx.fillStyle = '#ff6b7a';
-    ctx.fill();
-    ctx.fillStyle = '#1a0c0f';
-    ctx.font = `900 ${R * 1.4}px ui-sans-serif, system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('!', x, y + 1);
   }
   ctx.restore();
 }

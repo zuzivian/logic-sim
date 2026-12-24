@@ -2,11 +2,13 @@
 //
 // Board data: { v: 1, cells: [[x, y, code], ...], meta? }
 // Cell codes are short strings so share links stay small:
-//   t trace   b bridge   s spring   l lamp
+//   t<m> trace   u<m> bus   m = the sides it connects on, one hex digit
+//                (bit 0 E, 1 S, 2 W, 3 N); left out = every side it touches
+//   b bridge   s spring   l lamp
 //   g0 / g1   toggle off / on
 //   n<d> a<d> o<d> x<d>   NOT / AND / OR / XOR facing d (0 E, 1 S, 2 W, 3 N)
 //   q<d> f<d>             SR latch / D flip-flop facing d
-//   u  bus    7  7-segment display
+//   7  7-segment display
 //   i<d>.<k> / y<d>.<k>   join / split facing d, bus bit k
 //   d<d>.<n>  delay facing d, n ticks
 //   c<p>      clock with period p
@@ -51,9 +53,12 @@ export function decodeChip(text) {
   }
 }
 
+const maskCode = (c) => (c.mask === undefined ? '' : (c.mask & 15).toString(16));
+const withMask = (cell, m) => (/^[0-9a-f]$/.test(m) ? { ...cell, mask: parseInt(m, 16) } : cell);
+
 export function encodeCell(c) {
   switch (c.type) {
-    case 'trace': return 't';
+    case 'trace': return `t${maskCode(c)}`;
     case 'bridge': return 'b';
     case 'busbridge': return 'B';
     case 'xover': return `X${c.dir & 3}`;
@@ -61,7 +66,7 @@ export function encodeCell(c) {
     case 'lamp': return 'l';
     case 'switch': return c.on ? 'g1' : 'g0';
     case 'delay': return `d${c.dir & 3}.${c.delay ?? 2}`;
-    case 'bus': return 'u';
+    case 'bus': return `u${maskCode(c)}`;
     case 'display': return '7';
     case 'join': return `i${c.dir & 3}.${c.bit ?? 0}`;
     case 'split': return `y${c.dir & 3}.${c.bit ?? 0}`;
@@ -91,7 +96,7 @@ export function decodeCell(code) {
   const rest = code.slice(1);
   const dir = () => clampInt(rest[0] ?? 0, 0, 3);
   switch (head) {
-    case 't': return { type: 'trace' };
+    case 't': return withMask({ type: 'trace' }, rest);
     case 'b': return { type: 'bridge' };
     case 'B': return { type: 'busbridge' };
     case 'X': return { type: 'xover', dir: dir() };
@@ -99,7 +104,7 @@ export function decodeCell(code) {
     case 'l': return { type: 'lamp' };
     case 'g': return { type: 'switch', on: rest === '1' };
     case 'd': return { type: 'delay', dir: dir(), delay: clampInt(rest.split('.')[1] ?? 2, 1, DELAY_MAX) };
-    case 'u': return { type: 'bus' };
+    case 'u': return withMask({ type: 'bus' }, rest);
     case '7': return { type: 'display' };
     case 'i':
     case 'y':
