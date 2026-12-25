@@ -98,6 +98,15 @@ shows where it will run, and nothing changes underneath.
   rings show every connection before you let go.
 - An end left on an empty cell joins what it points at, or else what it
   touches, but not a wire that only runs alongside. A tapped cell does the same.
+- **Which pin**: over a gate, its free inputs show as dots and the one the wire
+  will reach lights up. A wire coming from a source takes a free input, and
+  doesn't run over a wire that's already on another pin to get there. A wire
+  started on a gate leaves from its output when it ends on something that listens.
+- A wire that goes round a gate never ties its output to its own input. The
+  joint is refused and marked with a rose bar. For a loop on purpose, start and
+  end on the gate itself. Memory parts aren't limited: flip-flops need it.
+- **Erase** marks in rose what will go, and takes it when you let go (Escape
+  calls it off). A drag that starts on a wire takes only wires.
 - What you see is what is joined: wires side by side have a gap between them,
   and a branch has a solder dot.
 - A part, bridge or IP block joins wires that end where it lands, not ones that
@@ -112,6 +121,8 @@ shows where it will run, and nothing changes underneath.
   `src/ui/view3d.js`).
 
 ![Toggles are mint-rimmed switch boxes; every gate has dark input sockets and an arrow out of its front, in 3D and 2D](docs/parts-facing.png)
+
+![Left: B is dragged to a gate that already has A on it; the pin it will reach lights up. Right: an erase drag, marked in rose before it happens](docs/pin-and-erase.png)
 
 `test/wiring.test.js` covers the rules, and checks that the cues match the nets
 the engine really joins. `test/ui/wiring.cjs` does it with a real mouse and
@@ -167,13 +178,15 @@ shipped work. Every company in the game is invented.
   a NAND-only build step by step. The cells still to place get pulsing
   outlines, a hand points at the next one, and the tool to pick (or Check,
   once you're done) pulses. The Hold-on latch is guided too; it needs the gate
-  library, which is the first thing you buy. The guide never blocks you; ignore it and build your own way.
+  library, which is the first thing you buy. So is the Odd-one-out detector, the
+  first big build. The guide never blocks you; ignore it and build your own way.
   `test/guide.test.js` checks that following each guide solves its level.
 - **One-time tips** (`src/ui/coach.js`): the first time a wire, gate,
   toggle, lamp, clock, the shop, IP stamps or a process node appears, a
   bubble points at it for a few seconds, in six words or fewer. Any tap
   dismisses it, and a tap that closes a bubble, a card or the opening camera
-  flight does only that: nothing is placed. You can still drag a wire straight
+  flight does only that: nothing is placed. A card that has just faded still
+  catches a tap for a moment. You can still drag a wire straight
   through a bubble, or tap a cell the guide is pulsing. Old saves skip these.
 - **Cards, not paragraphs**: each contract card has a tiny animated
   toggle-and-lamp demo (`src/ui/demo.js`), the pay as a coin chip and the
@@ -210,7 +223,8 @@ shipped work. Every company in the game is invented.
 - **Always a next move**: when no contract is left to take, HQ's big button buys
   the cheapest part that opens one (`nextBuy`). If you can't afford it, that
   customer pays the rest (`priceOf`), so you can't get stuck.
-- **Locks**: while a contract is open, parts you don't own are hidden from the
+- **Locks**: while a contract is open, parts you don't own, and parts that order
+  bans (`check.forbid`), are hidden from the
   toolbar and you can't build off the die: the outline under the pointer turns
   rose there, and aiming within a cell of the edge counts as the edge. The
   sandbox, its parts gallery and its examples show only parts you own or have

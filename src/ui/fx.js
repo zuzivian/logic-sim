@@ -174,7 +174,8 @@ export function drawGuide(ctx, guide, now, corners, center, scale = 1, reduced =
 }
 
 // The wire being dragged: a pale line where it will go, and a mint ring at
-// everything it will connect to. `pt(x, y)` maps cell coordinates (centre =
+// everything it will connect to: filled where that is a part's pin, which gets
+// lit up. A rose bar marks a joint it won't make. `pt(x, y)` maps cell coordinates (centre =
 // +0.5) to the screen; `cs` is the cell size in pixels.
 export function drawStroke(ctx, stroke, pt, cs) {
   if (!stroke) return;
@@ -190,6 +191,7 @@ export function drawStroke(ctx, stroke, pt, cs) {
     for (const p of cells) line.lineTo(...mid(p));
   }
   for (const l of links) {
+    if (l.no) continue;
     line.moveTo(...mid(l.from));
     line.lineTo(...edge(l.from, l.to));
   }
@@ -201,11 +203,31 @@ export function drawStroke(ctx, stroke, pt, cs) {
   ctx.lineWidth = w;
   ctx.stroke(line);
   const r = Math.max(6, cs * 0.24);
-  for (const l of links) {
+  // The free pins of the parts it's heading for, so you can see the choice.
+  for (const [a, b] of stroke.pins()) {
     ctx.beginPath();
-    ctx.arc(...edge(l.from, l.to), r, 0, Math.PI * 2);
-    ctx.strokeStyle = '#6ff0c0';
-    ctx.lineWidth = Math.max(2, r * 0.35);
+    ctx.arc(...pt(a[0] + 0.5 + (b[0] - a[0]) * 0.4, a[1] + 0.5 + (b[1] - a[1]) * 0.4), Math.max(3, cs * 0.1), 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(111, 240, 192, 0.55)';
+    ctx.fill();
+  }
+  for (const l of links) {
+    const at = edge(l.from, l.to);
+    ctx.beginPath();
+    if (l.no) {
+      ctx.moveTo(at[0] - r * 0.7, at[1] - r * 0.7);
+      ctx.lineTo(at[0] + r * 0.7, at[1] + r * 0.7);
+      ctx.strokeStyle = '#ff6b7a';
+      ctx.lineWidth = Math.max(3, r * 0.45);
+      ctx.stroke();
+      continue;
+    }
+    ctx.arc(...at, l.pin ? r * 1.15 : r, 0, Math.PI * 2);
+    if (l.pin) {
+      ctx.fillStyle = '#6ff0c0';
+      ctx.fill();
+    }
+    ctx.strokeStyle = l.pin ? '#e8fff6' : '#6ff0c0';
+    ctx.lineWidth = Math.max(2, r * (l.pin ? 0.22 : 0.35));
     ctx.stroke();
   }
   ctx.restore();

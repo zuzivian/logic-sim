@@ -82,6 +82,7 @@ export class Input {
     }
     const cell = this.app.snap(this.target(p));
     if (e.dismissed && !this.app.guided(cell)) {
+      this.hush(e);
       this.mode = 'pending';
       this.pending = { cell, drop: true }; // paints only if it becomes a drag
       return;
@@ -112,6 +113,7 @@ export class Input {
     this.strokeAt = performance.now();
     this.app.beginStroke();
     if (WIRE_TOOLS.has(this.app.tool)) this.app.startWire(cell[0], cell[1]);
+    else if (this.app.tool === 'erase') this.app.startErase(cell[0], cell[1]);
     else this.app.applyTool(this.app.tool, cell[0], cell[1], true);
   }
 
@@ -122,8 +124,8 @@ export class Input {
     const aim = this.target(p);
     const part = aim[0] !== tx || aim[1] !== ty ? aim : null; // a block hiding the ground there
     if (app.wire) return app.aimWire(tx, ty, part);
-    if (part && app.tool === 'erase') return app.applyTool('erase', ...part, false);
-    if (app.tool === 'erase' || (TYPES[app.tool]?.wire && !WIRE_TOOLS.has(app.tool))) {
+    if (app.eraser) return part ? app.eraser.take(...part) : app.eraser.move(tx, ty);
+    if (TYPES[app.tool]?.wire && !WIRE_TOOLS.has(app.tool)) {
       let [cx, cy] = this.lastCell;
       while (cx !== tx || cy !== ty) {
         if (Math.abs(tx - cx) >= Math.abs(ty - cy)) cx += Math.sign(tx - cx);
@@ -132,6 +134,18 @@ export class Input {
       }
     }
     this.lastCell = [tx, ty];
+  }
+
+  // After a press on a card, the pointer rests over whatever the card hid. No
+  // ghost part there until it really moves.
+  hush(e) {
+    this.quiet = [e.clientX, e.clientY];
+    this.view.hover = null;
+  }
+  hushed(e) {
+    if (this.quiet && !this.mode && Math.hypot(e.clientX - this.quiet[0], e.clientY - this.quiet[1]) < 8) return true;
+    this.quiet = null;
+    return false;
   }
 
   clearPending() {
@@ -151,7 +165,7 @@ export class Input {
   move(e) {
     const p = this.pos(e);
     if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, p);
-    if (e.pointerType === 'mouse' || this.mode === 'paint') this.view.hover = this.app.snap(this.target(p));
+    if (e.pointerType === 'mouse' || this.mode === 'paint') this.view.hover = this.hushed(e) ? null : this.app.snap(this.target(p));
 
     if (this.mode === 'gesture' && this.pointers.size >= 2) {
       const g = this.gestureState();

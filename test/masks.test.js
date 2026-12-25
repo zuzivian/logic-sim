@@ -97,6 +97,7 @@ function draw(grid, pts, type = 'trace') {
   const s = new WireStroke(e, type);
   s.start(...pts[0]);
   for (const p of pts.slice(1)) s.move(...p);
+  if (pts.length % 2) s.aim(); // as the app does before showing it
   const plan = { path: s.path.map((p) => [...p]), pieces: s.pieces(), links: s.links(), added: s.added(), via: [...s.via.keys()] };
   s.lay();
   return plan;
@@ -146,10 +147,13 @@ test('a stroke joins exactly its path, its ends and what it was dragged onto', (
       const node = (p, d) => nodeAt(g, p, d).id;
       const side = (a, b) => DIRS.findIndex(([dx, dy]) => a[0] + dx === b[0] && a[1] + dy === b[1]);
       for (const p of plan.added) want.add(key(...p));
-      for (const { cells } of plan.pieces) for (let j = 1; j < cells.length; j++) want.join(key(...cells[j - 1]), key(...cells[j]));
+      for (const { cells } of plan.pieces) for (let j = 1; j < cells.length; j++) {
+        if (!plan.links.some((l) => l.no && String(l.from) === String(cells[j - 1]) && String(l.to) === String(cells[j]))) want.join(key(...cells[j - 1]), key(...cells[j]));
+      }
       const ends = new Set(plan.pieces.flatMap(({ cells }) => [key(...cells[0]), key(...cells.at(-1))]));
       for (const v of plan.via) ends.add(key(...plan.path[v]));
       for (const l of plan.links) {
+        if (l.no) continue;
         links++;
         const crossing = key(...l.from) === key(...l.to);
         assert.ok(crossing ? before.has(key(...l.from)) : ends.has(key(...l.from)), `${why}: joins ${l.to} from the middle of the wire`);

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Grid } from '../src/core/grid.js';
 import { Engine } from '../src/core/engine.js';
-import { WireStroke } from '../src/core/wiring.js';
+import { WireStroke, EraseStroke } from '../src/core/wiring.js';
 import { GUIDES } from '../src/core/guide.js';
 import { levelById } from '../src/core/campaign.js';
 
@@ -44,7 +44,7 @@ test('starting on a toggle or gate wires from it and leaves it alone', () => {
   const g = board([[0, 0, { type: 'switch', on: true }], [5, 0, { type: 'nand', dir: 0 }]]);
   const { links, laid } = drag(g, [[0, 0], [5, 0]]);
   assert.deepEqual(laid, ['1,0', '2,0', '3,0', '4,0']);
-  assert.deepEqual(links.map((l) => String(l.to)), ['0,0', '5,0']);
+  assert.deepEqual(links.map((l) => String(l.to)).sort(), ['0,0', '5,0']);
 });
 
 test('a tap on a part lays nothing', () => {
@@ -178,3 +178,76 @@ for (const [id, guide] of Object.entries(GUIDES)) {
     }
   });
 }
+
+// --- Which pin a drag reaches ------------------------------------------------------
+const SW = { type: 'switch' }, LAMP = { type: 'lamp' };
+const gate = (type, dir = 0) => ({ type, dir });
+function aimed(g, points) {
+  const e = new Engine(g);
+  const s = new WireStroke(e, 'trace');
+  s.start(...points[0]);
+  for (const p of points.slice(1)) s.move(...p);
+  s.aim();
+  const links = s.links();
+  s.lay();
+  e.ensureBuilt();
+  return { s, e, links, net: (id) => e.portNet.get(id) ?? e.wires.get(id)?.net };
+}
+
+test('a wire to a gate takes a free input, not the one another wire is on', () => {
+  for (const pts of [[[0, 4], [1, 3], [2, 2], [3, 1], [5, 0], [6, 0]], [[0, 4], [4, 0], [6, 0]], [[0, 4], [6, 0]], [[0, 4], [9, 4], [9, 0], [6, 0]]]) {
+    const g = board([[0, 0, SW], [0, 4, SW], [6, 0, gate('nand')]]);
+    aimed(g, [[0, 0], [6, 0]]);
+    const { net, links } = aimed(g, pts);
+    assert.notEqual(net('0,0:0'), net('0,4:0'), `A and B stay apart: ${JSON.stringify(pts)}`);
+    assert.ok([1, 3].some((d) => net(`6,0:${d}`) === net('0,4:3') || net(`6,0:${d}`) === net('0,4:0')), JSON.stringify(pts));
+    assert.ok(links.some((l) => l.pin && String(l.to) === '6,0'), 'and the pin is marked before you let go');
+  }
+});
+
+test('a wire from a gate to a lamp leaves by its output, whichever way it is pulled', () => {
+  for (const type of ['nand', 'not']) for (const out of [[5, 0], [6, 1], [6, -1], [7, 0]]) {
+    const { net } = aimed(board([[6, 0, gate(type)], [12, 3, LAMP]]), [[6, 0], out, [12, 3]]);
+    assert.ok([0, 1, 2, 3].some((d) => net(`12,3:${d}`) === net('6,0:0')), `${type} pulled out at ${out}`);
+    for (const d of [1, 2, 3]) if (net(`6,0:${d}`) !== undefined) assert.notEqual(net(`6,0:${d}`), net('6,0:0'));
+  }
+});
+
+test('drawn backwards, from an input to the gate that feeds it, still works', () => {
+  const { net } = aimed(board([[4, 0, gate('or')], [9, 0, gate('and')]]), [[9, 0], [4, 0]]);
+  assert.equal(net('4,0:0'), net('9,0:2'));
+});
+
+test('a wire round a gate never ties its output to its own input', () => {
+  for (const type of ['nand', 'not', 'xor', 'and', 'or']) {
+    const g = board([[0, 0, SW], [6, 0, gate(type)], [12, 0, LAMP]]);
+    aimed(g, [[0, 0], [6, 0]]);
+    aimed(g, [[6, 0], [12, 0]]);
+    const { net, links } = aimed(g, [[4, 0], [4, 2], [8, 2], [8, 0]]);
+    assert.notEqual(net('6,0:2'), net('6,0:0'), type);
+    assert.ok(links.some((l) => l.no), 'the refused joint is marked');
+  }
+});
+
+test('a loop on purpose is still allowed: gate to itself, or a flip-flop\'s feedback', () => {
+  const n = aimed(board([[6, 0, gate('not')]]), [[6, 0], [7, 0], [7, 2], [5, 2], [5, 0], [6, 0]]);
+  assert.equal(n.net('6,0:0'), n.net('6,0:2'));
+  const g = board([[6, 0, gate('dff')]]);
+  const f = aimed(g, [[6, 1], [6, 2], [4, 2], [4, 0], [5, 0]]);
+  assert.equal(f.net('6,0:1'), f.net('6,0:2'), 'not-Q back to D');
+});
+
+test('an erase drag that starts on a wire takes only wires; elsewhere it takes everything but what is fixed', () => {
+  const lay = () => board([[0, 0, SW], [1, 0, T], [2, 0, T], [3, 0, gate('nand')], [4, 0, T], [5, 0, LAMP]]);
+  const rub = (from, keep) => {
+    const g = lay(), e = new EraseStroke(g, keep);
+    e.start(...from);
+    e.move(5, 0);
+    assert.equal(g.cells.size, 6, 'nothing goes until you let go');
+    e.apply();
+    return [...g.cells.keys()].join(' ');
+  };
+  assert.equal(rub([1, 0]), '0,0 3,0 5,0');
+  assert.equal(rub([0, 0]), '');
+  assert.equal(rub([0, 0], (x) => x === 0 || x === 5), '0,0 5,0');
+});

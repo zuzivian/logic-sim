@@ -6,12 +6,12 @@ import { View, isCaption } from './ui/view.js';
 import { View3D, webgl2Available } from './ui/view3d.js';
 import { Moments, goalCells, chime, sound } from './ui/fx.js';
 import { Input } from './ui/input.js';
-import { WireStroke, settlePlaced, eraseCell } from './core/wiring.js';
+import { WireStroke, EraseStroke, settlePlaced, eraseCell } from './core/wiring.js';
 import { storage } from './ui/storage.js';
 import { History } from './core/history.js';
 import { LEVELS, levelById } from './core/campaign.js';
 import {
-  CONTRACTS, CUSTOMERS, SHOP, NODES, IP_SLOTS, nextBuy, priceOf, nodeLevel, hasIP, makeIP, contractById, newCareer, sanitize, ownedParts, isOpen, missing, canBuy, buy, deliver, dieSize, dieRect, benchLevel, exportCode, importCode,
+  CONTRACTS, CUSTOMERS, SHOP, NODES, IP_SLOTS, nextBuy, priceOf, netPaid, nodeLevel, hasIP, makeIP, contractById, newCareer, sanitize, ownedParts, isOpen, missing, canBuy, buy, deliver, dieSize, dieRect, benchLevel, exportCode, importCode,
 } from './core/career.js';
 import { drawAvatar, AVATAR_OPTIONS } from './ui/avatar.js';
 import { assemble, disassemble } from './core/isa.js';
@@ -62,6 +62,8 @@ const app = {
   inStroke: false,
   wire: null, // the wire being dragged, if any
   shownWire: null, // the same, ending on the part under the pointer
+  wireOver: null, // the part it is held over, until it's clear where it goes next
+  eraser: null, // the erase drag, if any
   history: new History(),
   events: new EventTarget(),
 
@@ -128,7 +130,7 @@ const app = {
     } else if (PLACEABLE.has(tool)) {
       const k = activeContract();
       if (k && !allowedParts().has(tool)) {
-        if (first) toast('That part is locked. Buy it in the tech shop.');
+        if (first) toast(banned().includes(tool) ? 'Not allowed in this order.' : 'That part is locked. Buy it in the tech shop.');
         return;
       }
       if (k && app.die && (x < app.die.x0 || x > app.die.x1 || y < app.die.y0 || y > app.die.y1)) {
@@ -144,7 +146,10 @@ const app = {
         return;
       }
       if (cell && !first) return; // drags only fill empty cells
-      grid.set(x, y, this.makeCell(tool));
+      const made = this.makeCell(tool);
+      const s = this.guide?.find((g) => g.tool === tool && g.dir !== undefined && g.cells.some((p) => p[0] === x && p[1] === y));
+      if (s) made.dir = s.dir; // the guide knows which way it goes
+      grid.set(x, y, made);
       settlePlaced(engine, [[x, y]]); // wires that end here join it
       this.select(first && editable(tool) ? [x, y] : null); // Rotate now turns this one
       this.emit('place', tool);
@@ -159,6 +164,7 @@ const app = {
   },
   endStroke() {
     this.layWire();
+    this.rubOut();
     this.inStroke = false;
     this.commitHistory();
   },
@@ -166,11 +172,31 @@ const app = {
   // Throw away an unfinished stroke (it turned out to be a pinch).
   cancelStroke() {
     this.inStroke = false;
+    if (this.eraser) {
+      this.eraser = null; // nothing has gone yet
+      return;
+    }
     if (this.wire) {
       this.wire = this.shownWire = null; // nothing was laid yet
       return;
     }
     if (this.history.current) this.restore(this.history.current);
+  },
+
+  // An erase drag: what it would take is shown, and goes on release.
+  startErase(x, y) {
+    const fixed = (cx, cy) => !!(activeContract() && this.fixed?.has(`${cx},${cy}`));
+    if (grid.get(x, y) && fixed(x, y)) toast('That part came with the order. Build around it.');
+    this.eraser = new EraseStroke(grid, fixed);
+    this.eraser.start(x, y);
+  },
+  rubOut() {
+    const e = this.eraser;
+    this.eraser = null;
+    if (!e || !e.apply()) return;
+    if (this.selected && !grid.get(...this.selected)) this.select(null);
+    engine.settle(performance.now());
+    this.markDirty();
   },
 
   // Is this one of the cells the guide is asking for, with its tool in hand?
@@ -199,15 +225,23 @@ const app = {
     this.wire = new WireStroke(engine, this.tool, inside);
     this.wire.start(x, y);
     this.shownWire = this.wire;
+    this.wireOver = null;
   },
   // Follow the pointer over the ground. Over a part's block, show the wire
   // ending on that part; the stroke itself waits, so passing in front of a
   // block doesn't bend it.
   aimWire(x, y, part) {
-    this.shownWire = this.wire;
-    if (!part) return this.wire.move(x, y);
+    const under = grid.get(x, y);
+    const over = part || (under && !TYPES[under.type].wire ? [x, y] : null);
+    const was = this.wireOver;
+    if (over) this.wireOver = over;
+    else if (!was || this.wire.leave(was, [x, y]) || Math.max(Math.abs(x - was[0]), Math.abs(y - was[1])) > 1) {
+      this.wire.move(x, y);
+      this.wireOver = null;
+    } // else still beside the part: wait and see which way it's going
     this.shownWire = this.wire.clone();
-    this.shownWire.move(...part);
+    this.shownWire.move(...(over || [x, y]));
+    this.shownWire.aim();
   },
   layWire() {
     const w = this.shownWire;
@@ -479,7 +513,7 @@ const app = {
       return ipDialog.open();
     }
     if (activeContract() && PLACEABLE.has(tool) && !allowedParts().has(tool)) {
-      toast('That part is locked. Buy it in the tech shop.');
+      toast(banned().includes(tool) ? 'Not allowed in this order.' : 'That part is locked. Buy it in the tech shop.');
       return;
     }
     this.tool = tool;
@@ -642,8 +676,12 @@ const shopName = (id) => (SHOP.find((s) => s.id === id) || {}).name || id;
 const activeContract = () => (app.meta && app.meta.challenge ? contractById(app.meta.challenge) : null);
 // Parts you may place: what you own, plus whatever the customer's starter came with.
 function allowedParts() {
-  return new Set([...ownedParts(career), ...(app.starterTypes || [])]);
+  const s = new Set([...ownedParts(career), ...(app.starterTypes || [])]);
+  for (const t of banned()) s.delete(t);
+  return s;
 }
+// Parts the level on the board doesn't allow.
+const banned = () => resolveLevel(app.meta)?.check.forbid || [];
 const INTRO_TOOLS = ['hand', 'trace', 'switch', 'and', 'lamp'];
 const FIXED_TYPES = new Set(['switch', 'lamp', 'display', 'label']);
 function refreshLocks() {
@@ -658,6 +696,7 @@ function refreshLocks() {
   }
   // Only tools you can use are shown: owned, introduced, or given by the customer.
   const vis = visibleTools(career, k ? app.starterTypes : []);
+  for (const t of banned()) vis.delete(t);
   if (app.introTools && !k) for (const t of INTRO_TOOLS) vis.add(t);
   for (const b of document.querySelectorAll('button[data-tool]')) b.hidden = !vis.has(b.dataset.tool);
   // separators only between visible groups
@@ -790,8 +829,8 @@ function termsChips(k, d) {
   const out = [];
   const coin = Object.assign(document.createElement('span'), { className: 'chip pay' });
   coin.innerHTML = '<span class="coin-dot" aria-hidden="true"></span>';
-  coin.append(d ? money(d.paid).slice(1) : k.base.toLocaleString('en-US'));
-  coin.setAttribute('aria-label', d ? `Paid ${money(d.paid)}` : `Pays ${money(k.base)}`);
+  coin.append(d ? money(netPaid(d)).slice(1) : k.base.toLocaleString('en-US'));
+  coin.setAttribute('aria-label', d ? `Paid ${money(netPaid(d))}` : `Pays ${money(k.base)}`);
   out.push(coin);
   for (const [m, v] of Object.entries(k.targets)) {
     const got = d && d.metrics[m];
@@ -914,7 +953,7 @@ function milestone(text) {
   el.classList.remove('going');
   el.hidden = false;
   clearTimeout(milestone.timer);
-  milestone.timer = setTimeout(() => (el.hidden = true), 3600);
+  milestone.timer = setTimeout(() => putAway(el), 3600);
 }
 
 // Load a level and introduce it: a title banner, "goal" tags over the lamps
@@ -939,14 +978,38 @@ function playLevel(id) {
 const bannerEl = document.getElementById('level-banner');
 function banner(kicker, title, text) {
   bannerEl.querySelector('.lb-kicker').textContent = kicker;
-  bannerEl.querySelector('.lb-title').textContent = title;
+  bannerEl.querySelector('.lb-title').replaceChildren(...(Array.isArray(title) ? title : [title]));
   bannerEl.querySelector('.lb-text').textContent = text;
   bannerEl.hidden = false;
   bannerEl.classList.remove('show', 'solved', 'going');
   void bannerEl.offsetWidth; // restart the animation
   bannerEl.classList.add('show');
   clearTimeout(banner.timer);
-  banner.timer = setTimeout(() => (bannerEl.hidden = true), 3400);
+  banner.timer = setTimeout(() => putAway(bannerEl), 3400);
+  placeBanner();
+}
+// Low on the board if the usual spot would cover a toggle or lamp of the order.
+function placeBanner() {
+  bannerEl.classList.remove('low');
+  const r = bannerEl.getBoundingClientRect(), b = canvas.getBoundingClientRect();
+  if (!view.w || !r.width) return;
+  const cam = view.fly && view.camState();
+  if (cam) view.setCam(view.fly.to); // where the board will be once the flight lands
+  const io = [...grid.cells].filter(([, c]) => c.type === 'switch' || c.type === 'lamp' || c.type === 'display').map(([k]) => view.cellCenter(...k.split(',').map(Number)));
+  if (cam) view.setCam(cam);
+  const w = bannerEl.offsetWidth, h = bannerEl.offsetHeight;
+  const hits = (top) => io.filter(([x, y]) => Math.abs(x + b.left - (r.left + r.width / 2)) < w / 2 + 16 && y > top - 16 && y < top + h + 16).length;
+  bannerEl.classList.toggle('low', hits(bannerEl.offsetTop) > hits(b.height - h - 64));
+}
+// A card that has just faded still catches a tap for a moment: it was aimed at
+// the card, not at the board under it.
+function putAway(el, ms = 600) {
+  el.classList.add('going');
+  setTimeout(() => {
+    if (!el.classList.contains('going')) return; // it has news again
+    el.classList.remove('going');
+    el.hidden = true;
+  }, ms);
 }
 // Tapping one of these cards puts it away. The card keeps the whole tap (it
 // goes once the click has landed), so nothing underneath is pressed.
@@ -955,19 +1018,25 @@ for (const id of ['level-banner', 'milestone', 'toast']) {
   el.addEventListener('pointerdown', (e) => {
     if (e.target instanceof HTMLInputElement) return; // the link to copy
     if (id === 'level-banner') view.skipFly?.();
-    el.classList.add('going');
-    setTimeout(() => {
-      if (!el.classList.contains('going')) return; // it has news again
-      el.classList.remove('going');
-      el.hidden = true;
-    }, 300);
+    putAway(el, 300);
   });
+}
+// Pressing anything but the board: no ghost part under the resting pointer.
+addEventListener('pointerdown', (e) => {
+  if (e.target !== canvas) input.hush(e);
+}, true);
+// Bonus stars: gold for the ones earned, small and grey for the rest.
+function starRow(got, of) {
+  const row = Array.from({ length: Math.max(of, got) }, (_, i) => Object.assign(document.createElement('span'), { className: i < got ? 'star' : 'star none', textContent: i < got ? '★' : '☆' }));
+  row[0]?.setAttribute('aria-label', `${got} of ${of} bonus stars`);
+  return row;
 }
 // The solve moment: lamps burst, a banner with the stars, and a chime if sound is on.
 function celebrate(stars, text, kicker = 'Solved', of = 3) {
   moments.burst(goalCells(grid), performance.now());
-  banner(kicker, stars || contractById(app.meta?.challenge) ? `${'★'.repeat(stars)}${'☆'.repeat(Math.max(0, of - stars))}` : '★', text);
+  banner(kicker, stars || contractById(app.meta?.challenge) ? starRow(stars, of) : '★', text);
   bannerEl.classList.add('solved');
+  bannerEl.classList.remove('low'); // this one has its own place
   chime(stars || 1);
 }
 
@@ -1445,7 +1514,7 @@ function toast(msg, link) {
   toastEl.classList.remove('going');
   toastEl.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toastEl.hidden = true), link ? 12000 : 2600);
+  toastTimer = setTimeout(() => putAway(toastEl), link ? 12000 : 2600);
 }
 
 // Challenge card: brief, hint and an engine-graded Check button.
@@ -1567,7 +1636,7 @@ const challengeCard = {
       btn.textContent = next ? 'Next →' : 'HQ →';
       btn.title = next ? next.order : 'Back to HQ';
       btn.dataset.next = next ? next.id : '';
-      celebrate(met.length, res.paid ? `+${money(res.paid)}` : 'No new bonus', first ? 'First customer!' : 'Shipped', Object.keys(k.targets).length);
+      celebrate(met.length, res.paid ? `+${money(res.paid)}${res.fab ? ` · after ${money(res.fab)} to build` : ''}` : 'No new bonus', first ? 'First customer!' : 'Shipped', Object.keys(k.targets).length);
       applyReveals(); // the coin counter (and other new things) may appear now
       coinBurst(document.getElementById('ch-check'));
       setTimeout(() => setMoney(), 500);
@@ -1770,7 +1839,7 @@ window.addEventListener('keydown', (e) => {
   } else if (k === ']' || k === '=' || k === '+') {
     app.adjust(1);
   } else if (k === 'escape') {
-    if (app.wire) app.cancelStroke();
+    if (app.wire || app.eraser) app.cancelStroke();
     app.select(null);
   } else if (k === 'delete' || k === 'backspace') {
     if (app.selected && activeContract() && app.fixed?.has(app.selected.join(','))) {
@@ -1829,6 +1898,7 @@ function frame() {
   updateGuide();
   updateAim();
   view.stroke = app.shownWire;
+  view.doomed = app.eraser?.cells;
   view.render(now, windowMs);
   tickReadout.textContent = String(engine.tickCount);
   readout.update();

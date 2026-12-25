@@ -91,13 +91,14 @@ export function runScript(grid, io, steps) {
 }
 
 // A level graded by a script. ioSpec: { name: [[x, y], type] }.
+// check.forbid lists the parts it bans, so the toolbar can leave them out.
 export function scripted({ io: ioSpec, steps, forbid = [] }) {
-  return (grid) => {
+  return Object.assign((grid) => {
     const io = Object.fromEntries(Object.entries(ioSpec).map(([n, [at, type]]) => [n, { at, type }]));
     const missing = findIO(grid, Object.entries(ioSpec).map(([n, [at, type]]) => [`${n} (${TYPE_NAME[type]})`, at, type]));
     if (missing.length) return result([], missing);
     return result(runScript(grid, io, typeof steps === 'function' ? steps() : steps), forbidden(grid, forbid));
-  };
+  }, { forbid });
 }
 
 // Every combination of the named inputs, expecting fn(inputs) -> outputs.

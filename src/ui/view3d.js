@@ -876,12 +876,16 @@ export class View3D {
       ctx.fillStyle = PALETTE.labelText;
       ctx.fillText(c.text || '', tx, sy);
     }
-    const quad = (x, y, color, width) => {
+    const quad = (x, y, color, width, fill) => {
       const p = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]].map(([a, b]) => this.project(a, 0.01, b));
       ctx.beginPath();
       ctx.moveTo(...p[0]);
       for (let i = 1; i < 4; i++) ctx.lineTo(...p[i]);
       ctx.closePath();
+      if (fill) {
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
       ctx.stroke();
@@ -931,6 +935,7 @@ export class View3D {
       ], (x, z) => this.project(x + 0.5, 0.3, z + 0.5), Math.min(1.3, Math.max(0.8, cs / 40)), this.reducedMotion);
     }
     drawStroke(ctx, this.stroke, (x, z) => this.project(x, 0.12, z), cs);
+    if (this.doomed) for (const p of this.doomed.values()) quad(...p, PALETTE.erase, 3, PALETTE.doomed);
     if (this.selected) quad(...this.selected, PALETTE.select, 2);
     if (this.hover) quad(...this.hover, this.tool === 'erase' || this.refused() ? PALETTE.erase : PALETTE.hover, 1.5);
   }

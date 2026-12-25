@@ -29,8 +29,8 @@ export function createCoach({ app, seen, markSeen, ms = 4500 }) {
     if (!bubble) return;
     if (e?.type === 'pointerdown') e.dismissed = true; // the board reads this (input.js)
     const b = bubble;
-    if (b.contains(e?.target)) {
-      b.classList.add('going'); // keep the rest of this tap off what's below
+    if (!e || b.contains(e.target)) {
+      b.classList.add('going'); // keep the rest of this tap, or one that just missed it, off what's below
       setTimeout(() => b.remove(), 300);
     } else b.remove();
     bubble = null;

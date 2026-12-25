@@ -8,6 +8,7 @@ import { MOTES, drawGoalTag, drawGuide, drawStroke } from './fx.js';
 export const CELL = 32; // world units per cell at zoom 1
 
 export const PALETTE = {
+  doomed: 'rgba(255, 107, 122, 0.35)', // about to be erased
   bg: '#12141c',
   dot: '#2a2f42',
   traceOff: '#353c52',
@@ -371,6 +372,15 @@ export class View {
     this.drawSelection();
     this.drawHover(now, windowMs);
     this.drawMoments(now);
+    if (this.doomed) {
+      ctx.fillStyle = P.doomed;
+      ctx.strokeStyle = P.erase;
+      ctx.lineWidth = 2;
+      for (const [x, y] of this.doomed.values()) {
+        ctx.fillRect(x * cs + this.ox, y * cs + this.oy, cs, cs);
+        ctx.strokeRect(x * cs + this.ox + 1, y * cs + this.oy + 1, cs - 2, cs - 2);
+      }
+    }
     drawStroke(ctx, this.stroke, (x, y) => [x * cs + this.ox, y * cs + this.oy], cs);
   }
 
