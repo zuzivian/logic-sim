@@ -238,8 +238,12 @@ export const valueOf = (contract, m) => contract.base + contract.bonus * ['area'
 // Fabricating the first production run costs per block, cheaper on finer nodes.
 export const fabCost = (c, parts) => parts * NODES[nodeLevel(c)].fab;
 
+// What a shipped contract really added to the balance.
+export const netPaid = (d) => d.paid - (d.fab || 0);
+
 // Ship a passing design: pays the base the first time (less the fab cost),
 // and any newly met bonuses (each bonus is paid once). Returns what was paid now.
+// done[id].paid is the full fee so far; what reached the balance is netPaid().
 export function deliver(c, contract, result) {
   const m = metricsFor(contract, result);
   const prev = c.done[contract.id];
@@ -248,7 +252,7 @@ export function deliver(c, contract, result) {
   const total = valueOf(contract, best);
   const fab = prev ? 0 : Math.min(fabCost(c, result.parts || 0), Math.round(contract.base / 4));
   const paid = total - (prev ? prev.paid : 0) - fab;
-  c.done[contract.id] = { paid: total, metrics: best };
+  c.done[contract.id] = { paid: total, metrics: best, ...(fab || prev?.fab ? { fab: fab || prev.fab } : {}) };
   c.money += paid;
   c.earned += paid;
   return { paid, fab, metrics: m, first: !prev };
@@ -309,7 +313,7 @@ export function sanitize(raw) {
       if (!contractById(id) || !d || typeof d !== 'object') continue;
       const metrics = {};
       for (const k of ['area', 'latency', 'power']) if (d.metrics && d.metrics[k] === true) metrics[k] = true;
-      c.done[id] = { paid: Number.isFinite(d.paid) ? d.paid : 0, metrics };
+      c.done[id] = { paid: Number.isFinite(d.paid) ? d.paid : 0, metrics, ...(Number.isFinite(d.fab) && d.fab > 0 ? { fab: d.fab } : {}) };
     }
   }
   return c;

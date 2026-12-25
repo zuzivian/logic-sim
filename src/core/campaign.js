@@ -79,7 +79,7 @@ export const LEVELS = [
     learned: 'Any logic can be built from AND, OR and NOT. XOR is "or, but not both".',
     name: 'One or the other',
     brief: 'Light Q when exactly one of A and B is on. No XOR gate allowed.',
-    hint: 'XOR = (A or B) and not (A and B). A bridge (B) lets one trace cross another.',
+    hint: 'Give both A and B to a NAND ("not both") and to an OR ("either"). An AND of those two is the answer. A bridge lets one wire cross another.',
     build: () => ioBoard({ A: [0, 0], B: [0, 8] }, { Q: [7, 10] }, 'Level 5 · build XOR from AND, OR and NOT'),
     check: scripted({
       io: { A: [[0, 0], 'switch'], B: [[0, 8], 'switch'], Q: [[7, 10], 'lamp'] },

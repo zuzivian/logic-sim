@@ -101,6 +101,7 @@ function notCheck(grid) {
   ], 12);
   return result(details, problems);
 }
+notCheck.forbid = ['not'];
 
 // --- 2. 2-bit adder -----------------------------------------------------
 

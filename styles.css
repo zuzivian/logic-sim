@@ -752,3 +752,7 @@ body.at-home > .bar, body.at-home > .workspace { visibility: hidden; }
 .fd-sure button { border-color: var(--line); }
 .fd-code input { flex: 1; min-width: 0; height: 36px; padding: 0 10px; font: 12px ui-monospace, monospace; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; }
 .fd-sure[hidden], #fd-foot[hidden], .fd-grid[hidden] { display: none; }
+
+/* Bonus stars on the shipped card: grey ones weren't earned */
+.lb-title .star.none { color: #58607a; font-size: 0.75em; }
+.level-banner.low { top: auto; bottom: 64px; }

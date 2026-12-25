@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { offered, visibleShop } from '../src/core/reveal.js';
 import {
-  CONTRACTS, SHOP, CUSTOMERS, fabCost, nodeLevel, dieRect, makeIP, newCareer, buy, deliver, isOpen, nextUnlock, nextBuy, priceOf, canBuy, ownedParts, exportCode, importCode, sanitize, metricsFor,
+  CONTRACTS, SHOP, CUSTOMERS, fabCost, nodeLevel, dieRect, makeIP, newCareer, buy, deliver, isOpen, nextUnlock, nextBuy, priceOf, canBuy, ownedParts, exportCode, importCode, sanitize, metricsFor, netPaid,
 } from '../src/core/career.js';
+import { levelById } from '../src/core/campaign.js';
 
 test('every contract has a customer, a payout and shop needs that exist', () => {
   assert.equal(CONTRACTS.length, 36);
@@ -210,4 +211,26 @@ test('a customer chips in only when no contract is left to take, and only for th
   assert.equal(priceOf(c, bench), 400);
   c.money = 900;
   assert.equal(priceOf(c, gates), 250, 'you pay when you can');
+});
+
+test('what a contract shows as paid is what reached the balance, fab cost and all', () => {
+  const c = newCareer();
+  const k = CONTRACTS[1];
+  const { paid, fab } = deliver(c, k, { parts: 3, ticks: 99, power: 999 });
+  assert.ok(fab > 0);
+  assert.equal(netPaid(c.done[k.id]), paid);
+  assert.equal(netPaid(sanitize(JSON.parse(JSON.stringify(c))).done[k.id]), paid, 'after a reload');
+  deliver(c, k, { parts: 0, ticks: 0, power: 0 }); // the bonuses later
+  assert.equal(netPaid(c.done[k.id]), c.money);
+  assert.equal(netPaid({ paid: 100, metrics: {} }), 100, 'older saves');
+});
+
+test('every level that bans parts says which', () => {
+  assert.deepEqual(levelById('xor-build').check.forbid, ['xor']);
+  assert.deepEqual(levelById('not-without-not').check.forbid, ['not']);
+  for (const k of CONTRACTS) for (const t of k.level.check.forbid || []) {
+    const g = k.level.build();
+    g.set(90, 90, { type: t, dir: 0 });
+    assert.ok(k.level.check(g).details.some((d) => !d.ok && /allow|There is a/.test(d.text)), `${k.id} really bans ${t}`);
+  }
 });

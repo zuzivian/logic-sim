@@ -14,7 +14,7 @@ const BUILDS = {
   'latch-build': [['or', [3, 0], [3, 4]], ['not', [5, 0], [5, 4]], ['wire', [0, 0], [11, 0]], ['wire', [0, 4], [5, 4]], ['wire', [6, 4], [6, 2], [3, 2], [3, 1]], ['wire', [8, 0], [8, 6], [3, 6], [3, 5]]],
   'not-without-not': [['xor', [6, 2]], ['source', [6, 1]], ['wire', [0, 2], [12, 2]]],
   'half-adder': [['rotate', 'and'], ['and', [1, 4]], ['xor', [3, 4]], ['wire', [1, 4], [1, 6]], ['wire', [3, 4], [3, 6]], ['wire', [-1, 0], [4, 0], [4, 1]], ['wire', [4, 3], [4, 4]], ['wire', [0, 1]], ['wire', [0, 3], [0, 4]], ['wire', [1, 2], [3, 2]], ['wire', [2, 3], [2, 4]], ['bridge', [0, 2], [4, 2]]],
-  'xor-build': [['rotate', 'nand', 3], ['nand', [6, 2]], ['or', [6, 6]], ['and', [9, 4]], ['wire', [0, 0], [6, 0], [6, 2]], ['wire', [2, 0], [2, 6], [3, 6]], ['wire', [5, 6], [6, 6]], ['wire', [0, 8], [6, 8], [6, 6]], ['wire', [4, 8], [4, 7]], ['wire', [4, 5], [4, 2], [6, 2]], ['bridge', [4, 6]], ['wire', [6, 2], [9, 2], [9, 4]], ['wire', [6, 6], [9, 6], [9, 4]], ['wire', [9, 4], [11, 4], [11, 10], [7, 10]]],
+  'xor-build': 'guide', // follow the guide on screen
 };
 
 // The same two orders again with their wires laid right beside each other.
@@ -23,7 +23,25 @@ const TIGHT = {
   'xor-build': [['turn', 'nand', 0], ['nand', [5, 3]], ['or', [5, 5]], ['and', [7, 4]], ['wire', [0, 0], [5, 0], [5, 3]], ['wire', [3, 0], [3, 5], [5, 5]], ['wire', [0, 8], [5, 8], [5, 5]], ['wire', [2, 8], [2, 3], [5, 3]], ['bridge', [3, 3]], ['wire', [5, 3], [7, 3], [7, 4]], ['wire', [5, 5], [7, 5], [7, 4]], ['wire', [7, 4], [8, 4], [8, 10], [7, 10]]],
 };
 
+// Do what the guide on screen asks, with the tools on screen, until it's done.
+async function follow(page, touch) {
+  for (let i = 0; i < 40; i++) {
+    await page.waitForTimeout(60);
+    const s = await page.evaluate(() => { const g = window.sparkloom.view.moments.guide; return g && { tool: g.tool, todo: g.todo }; });
+    if (!s) return;
+    await page.click(`button[data-tool="${s.tool}"]`);
+    if (s.tool !== 'trace') {
+      await drag(page, [s.todo[0]], { touch });
+      continue;
+    }
+    let n = 1;
+    while (n < s.todo.length && Math.abs(s.todo[n][0] - s.todo[n - 1][0]) + Math.abs(s.todo[n][1] - s.todo[n - 1][1]) === 1) n++;
+    await drag(page, s.todo.slice(0, n), { touch });
+  }
+}
+
 async function build(page, steps, touch) {
+  if (steps === 'guide') return follow(page, touch);
   for (const [tool, ...cells] of steps) {
     if (tool === 'rotate' || tool === 'turn') {
       await page.click(`button[data-tool="${cells[0]}"]`);
@@ -79,7 +97,8 @@ async function player(open, name, opts) {
     small = Math.min(small, at.cs);
     if (!at.seen) bad.push(`${id}: a toggle or lamp is off screen`);
     if (!at.pulse) bad.push(`${id}: the tool to pick is off screen`);
-    const missing = BUILDS[id].map(([t, c]) => (t === 'wire' ? 'trace' : t === 'rotate' ? c : t)).find((t) => at.tools.includes(`-${t}`));
+    if (id === 'xor-build' && !at.tools.includes('-xor')) bad.push('xor-build: the XOR it bans is still on offer');
+    const missing = BUILDS[id] !== 'guide' && BUILDS[id].map(([t, c]) => (t === 'wire' ? 'trace' : t === 'rotate' ? c : t)).find((t) => at.tools.includes(`-${t}`));
     if (missing) {
       bad.push(`${id} comes before its ${missing} gate`);
       break;

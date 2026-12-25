@@ -7,6 +7,7 @@ const T = 'trace';
 const row = (x0, x1, y) => Array.from({ length: x1 - x0 + 1 }, (_, i) => [x0 + i, y]);
 const col = (x, y0, y1) => Array.from({ length: y1 - y0 + 1 }, (_, i) => [x, y0 + i]);
 
+// Each step: { tool, dir?, cells }. A part put on one of its cells lands facing `dir`.
 export const GUIDES = {
   // Drag one wire from A to Q.
   wire: [{ tool: T, cells: row(1, 11, 0) }],
@@ -41,6 +42,23 @@ export const GUIDES = {
     { tool: T, cells: row(6, 10, 0) },
     { tool: T, cells: [[6, 4], [6, 3], ...row(3, 6, 2), [3, 1]] },
     { tool: T, cells: [...col(8, 1, 6), ...row(3, 7, 6), [3, 5]] },
+  ],
+  // XOR from three gates: NAND (not both) and OR (either) meet in an AND. The
+  // one crossing gets its bridge before any wire is drawn.
+  'xor-build': [
+    { tool: 'nand', dir: 0, cells: [[6, 2]] },
+    { tool: 'or', dir: 0, cells: [[6, 6]] },
+    { tool: 'and', dir: 1, cells: [[9, 4]] },
+    { tool: 'bridge', cells: [[4, 2]] },
+    { tool: T, cells: [...row(1, 6, 0), [6, 1]] },
+    { tool: T, cells: [[4, 1]] },
+    { tool: T, cells: [...col(4, 3, 6), [5, 6]] },
+    { tool: T, cells: [...row(1, 6, 8), [6, 7]] },
+    { tool: T, cells: [...col(2, 2, 7).reverse(), [3, 2]] },
+    { tool: T, cells: [[5, 2]] },
+    { tool: T, cells: [[7, 2], [8, 2], [9, 2], [9, 3]] },
+    { tool: T, cells: [[7, 6], [7, 5], [7, 4], [8, 4]] },
+    { tool: T, cells: [...col(9, 5, 9), [8, 9], [7, 9]] },
   ],
 };
 
